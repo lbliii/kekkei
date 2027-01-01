@@ -1,0 +1,6 @@
+Package {
+    name: "bloodweb"
+    src: "."
+    entry: "bloodweb.main"
+    deps: [Dep { name: "kekkei" }]
+}

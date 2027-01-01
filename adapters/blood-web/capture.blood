@@ -1,0 +1,115 @@
+/// The build driver appends these private helpers to a staged docs.site module.
+/// Resolve the same fences, using the site's own aliases and native expander.
+/// The rendered strings live only in the temporary workspace.
+@derive(std.Json)
+priv struct KekkeiTarget {
+    name: str
+    first: u64
+    last: u64
+    body: str
+}
+
+@derive(std.Json)
+priv struct KekkeiFence {
+    line: u64
+    path: str
+    kind: str
+    rendered: str
+    targets: Vec<KekkeiTarget>
+}
+
+priv fn kekkei_decl(line: str, name: str) -> bool {
+    for prefix in ["pub fn ", "pub layer ", "pub struct ", "pub enum ", "pub trait ", "pub service ", "pub shareable service "] {
+        let head = "$prefix$name"
+        if !line.starts_with(head) { continue }
+        if line.len() == head.len() { return true }
+        let b = line.byte(head.len())
+        return b == '(' || b == '<' || b == ' ' || b == '{' || b == ':'
+    }
+    false
+}
+
+priv fn kekkei_target(raw: str, code: str, name: str, api: bool) -> Option<KekkeiTarget> {
+    let lines = raw.lines()
+    let first: u64 = 0
+    let last: u64 = 0
+    if !api && name.is_empty() {
+        first = 1
+        last = lines.len()
+    } else {
+        for i in 0..lines.len() {
+            let line = lines[i]
+            if api {
+                if !kekkei_decl(line, name) { continue }
+                if first != 0 { return .None }
+                first = i + 1
+                last = first
+            } else if line.trim() == "// docs:start $name" {
+                if first != 0 || last != 0 { return .None }
+                first = i + 2
+            } else if line.trim() == "// docs:end $name" {
+                if last != 0 || first == 0 { return .None }
+                last = i
+            }
+        }
+    }
+    if first == 0 || last < first { return .None }
+    let body = ""
+    if api {
+        let .Some(sig) = web.docs.signature(code, name) else { return .None }
+        body = move sig
+    } else {
+        let .Some(sample) = web.docs.snippet(code, name) else { return .None }
+        body = move sample.text
+    }
+    .Some(KekkeiTarget { name: name.clone(), first, last, body })
+}
+
+priv fn kekkei_capture(slug: str, raw: str) needs { std.sys.Fs } fails { BuildError } {
+    let records: Vec<KekkeiFence> = []
+    let open = false
+    let n: u64 = 0
+    for line in raw.lines() {
+        n += 1
+        let t = line.trim()
+        if !t.starts_with("```") { continue }
+        open = !open
+        if !open { continue }
+        let info = web.docs.FenceInfo.parse(t[3..])
+        let api = !info.get("api").is_empty()
+        let kind = if api { "api" } else { "sample" }
+        let ref = info.get(kind)
+        if ref.is_empty() { continue }
+        let at = "$slug.md:$n"
+        let file = ref.clone()
+        let names = ""
+        if (try ref.find("#")) is .Ok(pos) {
+            file = ref[..pos].clone()
+            names = ref[(pos + 1)..].clone()
+        }
+        let .Some(code) = source_file(file) else {
+            fail BuildError { why: "$at cannot read $file" }
+        }
+        let path = if file.starts_with("pkg/") { file.clone() } else { "${ROOT}/$file" }
+        let original = std.sys.Fs.read_text(path) catch {
+            e => fail BuildError { why: "$at cannot read $path" },
+        }
+        let targets: Vec<KekkeiTarget> = []
+        let keys: Vec<str> = []
+        if api { for name in names.split(",") { keys.push(name.clone()) } }
+        else { keys.push(names.clone()) }
+        for key in keys {
+            let .Some(target) = kekkei_target(original, code, key, api) else {
+                fail BuildError { why: "$at unresolved or ambiguous $path#$key" }
+            }
+            targets.push(move target)
+        }
+        let rendered = web.docs.expand(slug, "$t\n```\n", { p => source_file(p) }, { k => size_of(k) }) catch {
+            e => fail bad_page(e),
+        }
+        records.push(KekkeiFence { line: n, path, kind, rendered, targets })
+    }
+    std.sys.Fs.write("target/kekkei/$slug.json", std.bytes.of_str(std.json.encode(records))) catch {
+        e => fail BuildError { why: "cannot record $slug" },
+    }
+}

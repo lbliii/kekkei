@@ -1,0 +1,65 @@
+namespace bloodweb
+
+priv fn demo(revision: str, digest: str) -> Trace {
+    Trace {
+        version: 1, label: revision.clone(),
+        snapshot: kekkei.Snapshot { repo: "example", revision: revision.clone() },
+        outputs: [
+            Output { id: "text:guide.md", digest: digest.clone() },
+            Output { id: "html:guide/index.html", digest: digest.clone() },
+        ],
+        listings: [Listing {
+            input: "source:sample.blood#main", relation: "docs.sample",
+            origin: "sample.blood#L2-L5", declaration: "guide.md#L8",
+            text: "text:guide.md", html: "html:guide/index.html", digest: digest.clone(), first: 18, last: 21,
+        }],
+    }
+}
+
+priv const SAMPLE: str = "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+
+test "line lookups stay inside the published listing" {
+    let t = demo("main", SAMPLE)
+    validate(t)?
+    assert locate(t, "text:guide.md", 17).matches.is_empty()
+    assert locate(t, "text:guide.md", 18).matches[0].origin == "sample.blood#L2-L5"
+    assert locate(t, "text:guide.md", 21).matches.len() == 1
+    assert locate(t, "text:guide.md", 22).matches.is_empty()
+    assert locate(t, "html:guide/index.html", 18).matches.is_empty()
+    assert bundle(t, []).map.dependents("source:sample.blood#main").len() == 2
+}
+
+test "a missing output cannot be reported unchanged" {
+    let base = demo("base", SAMPLE)
+    let other = demo("edit", SAMPLE)
+    other.outputs.truncate(1)
+    assert (try { validate(other)? }) is .Err(_)
+    other.listings[0].html = ""
+    validate(other)?
+    let r = comparison(base, other, "trace.json")?
+    assert r.outcome(base.snapshot, "text:guide.md") == .Unchanged
+    assert r.outcome(base.snapshot, "html:guide/index.html") == .Unknown
+}
+
+test "same size changes and different repositories" {
+    let base = demo("base", SAMPLE)
+    let other = demo("edit", SAMPLE.replace("a", "b"))
+    let r = comparison(base, other, "trace.json")?
+    assert r.outcome(base.snapshot, "text:guide.md") == .Changed
+    other.snapshot.repo = "elsewhere"
+    assert (try { comparison(base, other, "trace.json")? }) is .Err(_)
+}
+
+test "distinguish a changed page from a changed listing" {
+    let base = demo("base", SAMPLE)
+    let newer = demo("edit", SAMPLE)
+    newer.outputs[0].digest = SAMPLE.replace("c", "e")
+    newer.listings[0].first = 19
+    assert diff(base, newer)?.changed.len() == 1
+    assert diff(base, newer)?.listings.is_empty()
+    newer.listings[0].digest = SAMPLE.replace("b", "d")
+    assert diff(base, newer)?.listings[0].status == "changed"
+    newer.listings.truncate(0)
+    assert diff(base, newer)?.listings[0].status == "removed"
+    assert diff(newer, base)?.listings[0].status == "added"
+}

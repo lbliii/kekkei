@@ -1,0 +1,161 @@
+/// Adapt observed Blood Web listings and a measured output inventory to Kekkei.
+/// No source or rendered bodies leave the staging directory in the trace.
+namespace bloodweb
+
+@derive(std.Json)
+priv struct Listing {
+    input: str
+    origin: str
+    declaration: str
+    relation: str
+    text: str
+    first: u64
+    last: u64
+    html: str
+    digest: str
+}
+
+@derive(std.Json)
+priv struct Output { id: str, digest: str }
+
+@derive(std.Json)
+priv struct Trace {
+    version: u64
+    label: str
+    snapshot: kekkei.Snapshot
+    outputs: Vec<Output>
+    listings: Vec<Listing>
+}
+
+priv fn has_output(t: Trace, id: str) -> bool {
+    for o in t.outputs { if o.id == id { return true } }
+    false
+}
+
+priv fn valid_digest(value: str) -> bool {
+    if value.len() != 64 { return false }
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') { return false }
+    }
+    true
+}
+
+priv fn validate(t: Trace) fails { kekkei.Invalid } {
+    if t.version != 1 || t.label.trim().is_empty() || t.outputs.is_empty()
+        || t.snapshot.repo.trim().is_empty() || t.snapshot.revision.trim().is_empty() {
+        fail kekkei.Invalid { reason: "invalid Blood Web trace header" }
+    }
+    for i in 0..t.outputs.len() {
+        let item = t.outputs[i]
+        if item.id.is_empty() || !valid_digest(item.digest) {
+            fail kekkei.Invalid { reason: "missing output or digest" }
+        }
+        for j in 0..i {
+            if t.outputs[j].id == item.id { fail kekkei.Invalid { reason: "duplicate output" } }
+        }
+    }
+    for l in t.listings {
+        if !valid_digest(l.digest) || l.first == 0 || l.last < l.first || !has_output(t, l.text)
+            || (!l.html.is_empty() && !has_output(t, l.html)) {
+            fail kekkei.Invalid { reason: "incomplete output for ${l.declaration}" }
+        }
+    }
+}
+
+priv fn read_trace(path: str) -> Trace needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let t = std.json.decode<Trace>(std.sys.Fs.read_text(path)?)?
+    validate(t)?
+    t
+}
+
+priv fn link(l: Listing, output: str) -> kekkei.Link {
+    kekkei.Link {
+        input: l.input.clone(), output: output.clone(), relation: l.relation.clone(),
+        basis: .Declared, origin: l.origin.clone(), declaration: l.declaration.clone(),
+    }
+}
+
+priv fn snapshot(t: Trace) -> kekkei.Snapshot {
+    kekkei.Snapshot { repo: t.snapshot.repo.clone(), revision: t.snapshot.revision.clone() }
+}
+
+priv fn comparison(base: Trace, candidate: Trace, path: str) -> kekkei.Run fails { kekkei.Invalid } {
+    if base.snapshot.repo != candidate.snapshot.repo {
+        fail kekkei.Invalid { reason: "different repositories" }
+    }
+    let findings: Vec<kekkei.Finding> = []
+    for old in base.outputs {
+        for new in candidate.outputs {
+            if old.id != new.id { continue }
+            findings.push(kekkei.Finding { output: old.id.clone(), changed: old.digest != new.digest })
+            break
+        }
+    }
+    kekkei.Run {
+        id: candidate.label.clone(), candidate: candidate.snapshot.revision.clone(),
+        baseline: snapshot(base), evidence: path.clone(), findings,
+    }
+}
+
+priv fn bundle(base: Trace, move runs: Vec<kekkei.Run>) -> kekkei.Bundle {
+    let links: Vec<kekkei.Link> = []
+    for l in base.listings {
+        links.push(link(l, l.text))
+        if !l.html.is_empty() { links.push(link(l, l.html)) }
+    }
+    kekkei.Bundle {
+        version: kekkei.VERSION, producer: "blood-web",
+        map: kekkei.Map { snapshot: snapshot(base), links }, runs,
+    }
+}
+
+@derive(std.Json)
+priv struct Location { snapshot: kekkei.Snapshot, matches: Vec<kekkei.Link> }
+
+priv fn locate(t: Trace, key: str, line: u64) -> Location {
+    let matches: Vec<kekkei.Link> = []
+    for l in t.listings {
+        if l.text == key && l.first <= line && line <= l.last {
+            matches.push(link(l, l.text))
+        }
+    }
+    Location { snapshot: snapshot(t), matches }
+}
+
+priv const HELP: str = "usage: bloodweb diff BASE_TRACE CANDIDATE_TRACE | compare BASE_TRACE [CANDIDATE_TRACE ...] | locate TRACE TEXT_ID LINE"
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let args = std.os.args()
+    if args.len() == 3 && args[0] == "diff" {
+        let a = read_trace(args[1])?
+        let b = read_trace(args[2])?
+        let report = diff(a, b)?
+        std.sys.Stdio.write_out("${std.json.encode(report)}\n")?
+        return 0
+    }
+    if args.len() == 4 && args[0] == "locate" {
+        let n: Option<u64> = try std.num.parse_u64(args[3])
+        let .Some(line) = n else { std.sys.Stdio.eprintln(HELP); return 2 }
+        if line == 0 { std.sys.Stdio.eprintln(HELP); return 2 }
+        let t = read_trace(args[1])?
+        std.sys.Stdio.write_out("${std.json.encode(locate(t, args[2], line))}\n")?
+        return 0
+    }
+    if args.len() < 2 || args[0] != "compare" {
+        std.sys.Stdio.eprintln(HELP)
+        return 2
+    }
+    let base = read_trace(args[1])?
+    let runs: Vec<kekkei.Run> = []
+    for i in 2..args.len() {
+        let candidate = read_trace(args[i])?
+        runs.push(comparison(base, candidate, args[i])?)
+    }
+    std.sys.Stdio.write_out("${kekkei.encode(bundle(base, move runs))?}\n")?
+    0
+}

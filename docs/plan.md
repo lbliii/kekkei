@@ -6,9 +6,9 @@
 
 ## Working today
 
-The pure Blood package represents source links and independent output observations. The inspector queries either direction, in text or JSON. A Blood Web adapter replays measured results. An independent example renders a flag and a tool field from one search option. These establish feasibility. Demand for a standalone package remains untested.
+The pure Blood package represents source links and independent output observations. The inspector queries either direction, in text or JSON. The [live integration](blood-web.md) captures actual Blood Web builds. A separate fixture supports offline use. An independent example renders a flag and a tool field from one search option. These establish feasibility. Demand for a standalone package remains untested.
 
-## 1 · Make the docs adapter live
+## 1 · Live docs adapter — implemented for the pinned site
 
 - Accept a local Blood Web checkout, a pinned revision and a destination for the bundle. Start with the [current fixture](../examples/docsmap/README.md).
 - Record inclusion sites using the native fence parser before expansion. Retain raw source regions and the original reference through aliases, dedenting and generated API signatures. Collect emitted output identities from the actual build.
@@ -16,7 +16,7 @@ The pure Blood package represents source links and independent output observatio
 - Reproduce the inside and outside control edits, then add moved markers, multiple declarations, missing names, non-ASCII text and repeated uses. A broken reference must point to the authoring location.
 - Keep the adapter independent of upstream changes. If integration forces a fork, document the missing extension point first.
 
-**Acceptance:** start from a published snippet, locate the right owning source, then list both human-facing pages and the agent copy. A nearby unrelated edit causes no false alert. Results include revision and evidence.
+**Demonstrated:** start from a published snippet, locate the right owning source, then list both human-facing pages and the agent copy. A nearby unrelated edit causes no false alert. Results include revision and evidence.
 
 ## 2 · Prove value against search
 

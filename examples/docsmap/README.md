@@ -12,4 +12,4 @@ The original experiment used Blood 0.0.30. A probe recorded the native fence par
 
 The 225 fences produced 333 direct links because a single API listing can reference several declarations. The fixture includes an explicit inventory of the text files compared. Only that inventory permits this adapter to interpret absence from an exhaustive change list as unchanged. Never apply that rule to incomplete reports.
 
-The adapter replays the fixture without network access. To rerun this projection from the repository root, use `blood run docsmap.main`. Live collection is the [next milestone](../../docs/plan.md).
+The adapter replays the fixture without network access. To rerun this projection from the repository root, use `blood run docsmap.main`. Use the [live adapter](../../docs/blood-web.md) to collect new builds and compare their published files.

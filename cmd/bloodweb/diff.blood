@@ -1,0 +1,68 @@
+namespace bloodweb
+
+@derive(std.Json)
+priv struct Edit {
+    status: str
+    input: str
+    output: str
+    origin: str
+    declaration: str
+    first: u64
+    last: u64
+}
+
+@derive(std.Json)
+priv struct Delta {
+    baseline: kekkei.Snapshot
+    candidate: kekkei.Snapshot
+    changed: Vec<str>
+    added: Vec<str>
+    removed: Vec<str>
+    listings: Vec<Edit>
+}
+
+priv fn edit(l: Listing, status: str) -> Edit {
+    Edit {
+        status: status.clone(), input: l.input.clone(), output: l.text.clone(),
+        origin: l.origin.clone(), declaration: l.declaration.clone(),
+        first: l.first, last: l.last,
+    }
+}
+
+/// Ignore line shifts. Never guess which of two repeated inclusions moved.
+priv fn occurrences(t: Trace, l: Listing) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0..t.listings.len() {
+        let row = t.listings[i]
+        if row.input == l.input && row.text == l.text && row.relation == l.relation {
+            ids.push(i)
+        }
+    }
+    ids
+}
+
+priv fn diff(a: Trace, b: Trace) -> Delta fails { kekkei.Invalid } {
+    let r = comparison(a, b, "diff")?
+    let changed: Vec<str> = []
+    let added: Vec<str> = []
+    let removed: Vec<str> = []
+    let listings: Vec<Edit> = []
+    for f in r.findings { if f.changed { changed.push(f.output.clone()) } }
+    for old in a.outputs { if !has_output(b, old.id) { removed.push(old.id.clone()) } }
+    for new in b.outputs { if !has_output(a, new.id) { added.push(new.id.clone()) } }
+    for old in a.listings {
+        let ids = occurrences(b, old)
+        if ids.is_empty() {
+            listings.push(edit(old, "removed"))
+        } else if ids.len() > 1 || occurrences(a, old).len() > 1 {
+            listings.push(edit(old, "ambiguous"))
+        } else {
+            let new = b.listings[ids[0]]
+            if old.digest != new.digest { listings.push(edit(new, "changed")) }
+        }
+    }
+    for new in b.listings {
+        if occurrences(a, new).is_empty() { listings.push(edit(new, "added")) }
+    }
+    Delta { baseline: snapshot(a), candidate: snapshot(b), changed, added, removed, listings }
+}

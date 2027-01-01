@@ -12,9 +12,20 @@ Consider one example in a documentation site. Its source appears in a tutorial, 
 | `sync.md` | Changed | Unchanged |
 | `llms.txt` | Changed | Unchanged |
 
-Those are [recorded results from Blood Web](examples/docsmap/README.md). The source relationship is the same in both runs. The observations differ.
+These observations come from [live Blood Web builds](docs/blood-web.md). Changing a response status from `409` to `410` left the build manifest identical. Kekkei found the edit in exactly three published examples and detected changes to five files.
 
-## Try it
+## Trace a live site
+
+With a [supported Blood Web checkout and linker](docs/blood-web.md#build-a-snapshot), capture the actual build, then follow a line of the agent cheat sheet to its source.
+
+```sh
+python3 scripts/blood-web.py /path/to/blood-web target/base
+blood run bloodweb.main -- locate target/base/trace.json text:llms.txt 1129
+```
+
+The result points to the handlers region of `server.blood` and the fence in `cheatsheet.md` that included it. [Compare two builds](docs/blood-web.md#review-an-edit) to separate a changed example from an unrelated page edit.
+
+## Try it offline
 
 Use Blood 0.0.30 from the root of this checkout. The workspace has no third-party packages. The first command replays a checked-in fixture, so you can try the example offline.
 
@@ -65,7 +76,7 @@ Copy the [example manifest pattern](examples/contracts/package.blood) in this wo
 
 ## Project status
 
-Early prototype. Queries cover direct links within a single repository snapshot. The inspector reads a supplied bundle. It does not scan a checkout or infer the cause of a change. The contract example is illustrative. The docs example replays a fixed corpus.
+Early prototype. Queries cover direct links within a single repository snapshot. The inspector reads a supplied bundle. It does not scan a checkout or infer the cause of a change. The contract example is illustrative. The offline docs example replays a fixed corpus. Live collection targets the Blood Web example site.
 
 Run `sh scripts/check.sh` to check, lint and test the workspace and exercise both examples.
 
