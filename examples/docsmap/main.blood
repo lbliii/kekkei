@@ -1,0 +1,57 @@
+namespace docsmap
+
+@derive(std.Json)
+priv struct Target { name: Option<str>, link: str }
+
+@derive(std.Json)
+priv struct Binding {
+    document: str
+    consumer: str
+    via: str
+    author_link: str
+    source: str
+    targets: Vec<Target>
+}
+
+@derive(std.Json)
+priv struct Experiment { reference: str, compared_outputs: Vec<str>, changed_inside: Vec<str>, changed_outside: Vec<str> }
+
+@derive(std.Json)
+priv struct Data { repository: str, revision: str, bindings: Vec<Binding>, edit_experiment: Experiment }
+
+priv fn snapshot(d: Data) -> kekkei.Snapshot {
+    kekkei.Snapshot { repo: d.repository.clone(), revision: d.revision.clone() }
+}
+
+/// Closed fixture only. The original probe compared every text projection.
+priv fn comparison(d: Data, id: str, changed: [str]) -> kekkei.Run {
+    let findings: Vec<kekkei.Finding> = []
+    for output in d.edit_experiment.compared_outputs {
+        let included = false
+        for file in changed { if file == output { included = true } }
+        findings.push(kekkei.Finding { output: "text:$output", changed: included })
+    }
+    kekkei.Run { candidate: "edit:$id", baseline: snapshot(d), id: "${d.edit_experiment.reference}/$id", evidence: "examples/docsmap/origins.json#/edit_experiment", findings }
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid } {
+    let d = std.json.decode<Data>(std.sys.Fs.read_text("examples/docsmap/origins.json")?)?
+    let links: Vec<kekkei.Link> = []
+    for b in d.bindings {
+        let file = if b.consumer == "llms.txt" { "llms.txt" } else { b.document.replace("examples/docs/content/", "") }
+        for t in b.targets {
+            let suffix = if t.name is .Some(n) { "#$n" } else { "" }
+            links.push(kekkei.Link {
+                input: "source:${b.source}$suffix", output: "text:$file",
+                relation: "docs.${b.via}", basis: .Declared,
+                declaration: b.author_link.clone(), origin: t.link.clone(),
+            })
+        }
+    }
+    let bundle = kekkei.Bundle {
+        version: kekkei.VERSION, producer: "blood-web-fixture",
+        map: kekkei.Map { snapshot: snapshot(d), links },
+        runs: [comparison(d, "inside", d.edit_experiment.changed_inside), comparison(d, "outside", d.edit_experiment.changed_outside)],
+    }
+    std.sys.Stdio.write_out(kekkei.encode(bundle)?)?
+}

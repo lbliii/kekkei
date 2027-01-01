@@ -1,0 +1,107 @@
+/// Human and JSON reports share one query result. Artifact IDs are opaque.
+namespace inspect
+
+priv const HELP: str = "usage: inspect BUNDLE (impact INPUT | origins OUTPUT) [--json]"
+
+@derive(std.Json)
+priv struct Check {
+    run: str
+    candidate: str
+    evidence: str
+    outcome: kekkei.Outcome
+    baseline_matches: bool
+}
+
+@derive(std.Json)
+priv struct Entry {
+    link: kekkei.Link
+    checks: Vec<Check>
+}
+
+@derive(std.Json)
+priv struct Report {
+    version: u64
+    producer: str
+    snapshot: kekkei.Snapshot
+    direction: str
+    key: str
+    matches: Vec<Entry>
+}
+
+priv fn query(b: kekkei.Bundle, direction: str, key: str) -> Report {
+    let ids = if direction == "origins" { b.map.origins(key) } else { b.map.dependents(key) }
+    let matches: Vec<Entry> = []
+    for i in ids {
+        let link = b.map.links[i]
+        let checks: Vec<Check> = []
+        for r in b.runs {
+            checks.push(Check {
+                run: r.id.clone(), candidate: r.candidate.clone(), evidence: r.evidence.clone(),
+                baseline_matches: r.baseline == b.map.snapshot,
+                outcome: r.outcome(b.map.snapshot, link.output),
+            })
+        }
+        matches.push(Entry {
+            link: kekkei.Link {
+                input: link.input.clone(), output: link.output.clone(),
+                relation: link.relation.clone(), basis: link.basis,
+                origin: link.origin.clone(), declaration: link.declaration.clone(),
+            },
+            checks,
+        })
+    }
+    Report {
+        version: b.version, producer: b.producer.clone(),
+        snapshot: kekkei.Snapshot {
+            repo: b.map.snapshot.repo.clone(), revision: b.map.snapshot.revision.clone(),
+        },
+        direction: direction.clone(), key: key.clone(), matches,
+    }
+}
+
+priv fn label(o: kekkei.Outcome) -> str {
+    match o {
+        .Changed => "changed",
+        .Unchanged => "unchanged",
+        .Unknown => "unknown",
+        .Conflict => "conflict",
+    }
+}
+
+priv fn render(report: Report) -> str {
+    let out = "${report.key}\n${report.snapshot.repo} @ ${report.snapshot.revision}\n"
+    if report.matches.is_empty() { out.push("No recorded direct links.\n") }
+    for entry in report.matches {
+        let l = entry.link
+        let other = if report.direction == "origins" { l.input.clone() } else { l.output.clone() }
+        let basis = if l.basis == .Declared { "declared" } else { "inferred" }
+        out.push("\n$other  [${l.relation}, $basis]\n")
+        out.push("  source  ${l.origin}\n  via     ${l.declaration}\n")
+        if entry.checks.is_empty() { out.push("  No recorded comparisons.\n") }
+        for c in entry.checks {
+            let note = if c.baseline_matches { "" } else { " (different baseline)" }
+            out.push("  ${c.run}  ${l.output}  ${label(c.outcome)}$note\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "--help" {
+        std.sys.Stdio.write_out("$HELP\n")?
+        return 0
+    }
+    if args.len() < 3 || args.len() > 4 || (args.len() == 4 && args[3] != "--json")
+        || (args[1] != "impact" && args[1] != "origins") || args[2].trim().is_empty() {
+        std.sys.Stdio.eprintln(HELP)
+        return 2
+    }
+    let bundle = kekkei.decode(std.sys.Fs.read_text(args[0])?)?
+    let report = query(bundle, args[1], args[2])
+    let text = if args.len() == 4 { std.json.encode(report) } else { render(report) }
+    std.sys.Stdio.write_out("${text.trim_end()}\n")?
+    0
+}

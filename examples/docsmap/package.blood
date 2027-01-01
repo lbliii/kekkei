@@ -1,0 +1,6 @@
+Package {
+    name: "docsmap"
+    src: "."
+    entry: "docsmap.main"
+    deps: [Dep { name: "kekkei" }]
+}

@@ -1,0 +1,80 @@
+namespace kekkei
+
+/// Identity is relative to a repository. Source lines belong in evidence only.
+@derive(std.Json, Eq)
+pub struct Snapshot { pub repo: str, pub revision: str }
+
+@derive(std.Json, Eq, Copy)
+pub enum Basis { Declared, Inferred }
+
+/// A directional claim. A consumer can query both directions without
+/// knowing the producer's domain-specific predicate vocabulary.
+@derive(std.Json)
+pub struct Link {
+    pub input: str
+    pub output: str
+    pub relation: str
+    pub basis: Basis
+    pub declaration: str
+    pub origin: str
+}
+
+@derive(std.Json)
+pub struct Map {
+    pub snapshot: Snapshot
+    pub links: Vec<Link>
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum Outcome { Changed, Unchanged, Unknown, Conflict }
+
+@derive(std.Json)
+pub struct Finding { pub output: str, pub changed: bool }
+
+/// Each comparison has an explicit baseline, run identity and evidence.
+@derive(std.Json)
+pub struct Run {
+    pub candidate: str
+    pub baseline: Snapshot
+    pub id: str
+    pub evidence: str
+    pub findings: Vec<Finding>
+}
+
+@derive(std.Json)
+pub struct Bundle { pub version: u64, pub producer: str, pub map: Map, pub runs: Vec<Run> }
+
+/// Direct references only. A match is a reason to check, never proof of change.
+pub fn Map.dependents(m: Map, input: str) -> Vec<u64> {
+    let result: Vec<u64> = []
+    for i in 0..m.links.len() {
+        if m.links[i].input == input { result.push(i) }
+    }
+    result
+}
+
+pub fn Map.origins(m: Map, output: str) -> Vec<u64> {
+    let result: Vec<u64> = []
+    for i in 0..m.links.len() {
+        if m.links[i].output == output { result.push(i) }
+    }
+    result
+}
+
+/// Missing coverage and mismatched baselines must never certify "unchanged".
+pub fn Run.outcome(r: Run, baseline: Snapshot, output: str) -> Outcome {
+    if r.baseline != baseline { return .Unknown }
+    let seen: Outcome = .Unknown
+    for f in r.findings {
+        if f.output != output { continue }
+        let result: Outcome = if f.changed { .Changed } else { .Unchanged }
+        if seen != .Unknown && seen != result { return .Conflict }
+        seen = result
+    }
+    seen
+}
+
+/// Compare final representations exactly. Keep content out of the observation.
+pub fn compare_text(output: str, before: str, after: str) -> Finding {
+    Finding { output: output.clone(), changed: before != after }
+}

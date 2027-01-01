@@ -1,0 +1,53 @@
+namespace kekkei
+
+priv fn example_run(id: str) -> Run {
+    Run {
+        baseline: Snapshot { repo: "app", revision: "base" },
+        candidate: "edit", id: id.clone(), evidence: "comparison.json",
+        findings: [compare_text("guide", "cat", "dog")],
+    }
+}
+
+priv fn example_bundle() -> Bundle {
+    Bundle {
+        version: VERSION, producer: "test",
+        map: Map {
+            snapshot: Snapshot { repo: "app", revision: "base" },
+            links: [Link {
+                input: "source:main", output: "guide", relation: "docs.example",
+                basis: .Declared, declaration: "guide.md:1", origin: "main.blood:2",
+            }],
+        },
+        runs: [example_run("edit")],
+    }
+}
+
+test "round trip keeps source evidence, equal length edits and both lookups" {
+    let b = decode(encode(example_bundle())?)?
+    assert b.map.dependents("source:main").len() == 1
+    assert b.map.origins("guide").len() == 1
+    assert b.map.links[0].origin == "main.blood:2"
+    assert b.map.links[0].declaration == "guide.md:1"
+    assert b.runs[0].outcome(b.map.snapshot, "guide") == .Changed
+    assert !compare_text("guide", "cat", "cat").changed
+}
+
+test "reject unexpected versions on input and output" {
+    let b = example_bundle()
+    b.version = VERSION + 1
+    assert (try { encode(b)? }) is .Err(_)
+    let refused: Option<Bundle> = try decode(std.json.encode(b))
+    assert refused is .None
+}
+
+test "reject ambiguous run ids" {
+    let b = example_bundle()
+    b.runs.push(example_run("edit"))
+    assert (try { b.validate()? }) is .Err(_)
+}
+
+test "empty origins are invalid" {
+    let b = example_bundle()
+    b.map.links[0].origin = "   "
+    assert (try { b.validate()? }) is .Err(_)
+}

@@ -1,0 +1,15 @@
+namespace contracts
+
+test "shared option projects to two renderers and one unmeasured form" {
+    let b = build("q", "query")
+    assert b.map.dependents("option:search.term").len() == 3
+    assert b.runs[0].outcome(b.map.snapshot, "cli:search") == .Changed
+    assert b.runs[0].outcome(b.map.snapshot, "tool:search") == .Changed
+    assert b.runs[0].outcome(b.map.snapshot, "form:search") == .Unknown
+}
+
+test "an unchanged flag stays unchanged" {
+    let b = build("q", "q")
+    assert b.runs[0].outcome(b.map.snapshot, "cli:search") == .Unchanged
+    assert b.runs[0].outcome(b.map.snapshot, "form:search") == .Unknown
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "inspect"
+    src: "."
+    entry: "inspect.main"
+    deps: [Dep { name: "kekkei" }]
+}

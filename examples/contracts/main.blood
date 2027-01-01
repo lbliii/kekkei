@@ -1,0 +1,48 @@
+/// Two renderers consume the same option. A third consumer is declared but
+/// unobserved. No rendered argument values are needed by the reviewer.
+namespace contracts
+
+@derive(std.Json)
+priv struct Field { name: str, required: bool }
+
+priv fn flag(name: str) -> str { "--$name" }
+
+priv fn schema(name: str) -> str {
+    std.json.encode(Field { name: name.clone(), required: true })
+}
+
+priv fn link(output: str, relation: str, at: str) -> kekkei.Link {
+    kekkei.Link {
+        input: "option:search.term", output: output.clone(),
+        basis: .Declared, relation: relation.clone(),
+        origin: "examples/contracts/main.blood#build", declaration: at.clone(),
+    }
+}
+
+pub fn build(before: str, after: str) -> kekkei.Bundle {
+    let links: Vec<kekkei.Link> = [
+        link("cli:search", "cli.flag", "examples/contracts/main.blood#flag"),
+        link("tool:search", "tool.field", "examples/contracts/main.blood#schema"),
+        link("form:search", "ui.control", "examples/contracts/main.blood#build"),
+    ]
+    let run = kekkei.Run {
+        baseline: kekkei.Snapshot { repo: "example/search", revision: before.clone() },
+        candidate: after.clone(), id: "rename", evidence: "examples/contracts/main.blood#build",
+        findings: [
+            kekkei.compare_text("cli:search", flag(before), flag(after)),
+            kekkei.compare_text("tool:search", schema(before), schema(after)),
+        ],
+    }
+    kekkei.Bundle {
+        version: kekkei.VERSION, producer: "contracts",
+        map: kekkei.Map {
+            snapshot: kekkei.Snapshot { repo: "example/search", revision: before.clone() },
+            links,
+        },
+        runs: [run],
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, kekkei.Invalid } {
+    std.sys.Stdio.write_out(kekkei.encode(build("q", "query"))?)?
+}

@@ -1,0 +1,49 @@
+namespace kekkei
+
+pub const VERSION: u64 = 1
+
+@derive(Show)
+pub struct Invalid { pub reason: str }
+
+priv fn require_text(value: str, name: str) fails { Invalid } {
+    if value.trim().is_empty() { fail Invalid { reason: "missing $name" } }
+}
+
+/// Validate the exchange envelope. A stale run is allowed as historical
+/// evidence. Run.outcome refuses to apply it to another snapshot.
+pub fn Bundle.validate(b: Bundle) fails { Invalid } {
+    if b.version != VERSION { fail Invalid { reason: "unsupported version ${b.version}" } }
+    require_text(b.producer, "producer")?
+    require_text(b.map.snapshot.repo, "repository")?
+    require_text(b.map.snapshot.revision, "revision")?
+    for link in b.map.links {
+        require_text(link.input, "input")?
+        require_text(link.output, "output")?
+        require_text(link.relation, "relation")?
+        require_text(link.declaration, "declaration")?
+        require_text(link.origin, "origin")?
+    }
+    for i in 0..b.runs.len() {
+        let run = b.runs[i]
+        require_text(run.id, "run id")?
+        require_text(run.baseline.repo, "baseline repository")?
+        require_text(run.baseline.revision, "baseline revision")?
+        require_text(run.candidate, "candidate")?
+        require_text(run.evidence, "evidence")?
+        for j in 0..i {
+            if run.id == b.runs[j].id { fail Invalid { reason: "duplicate run id ${run.id}" } }
+        }
+        for f in run.findings { require_text(f.output, "finding output")? }
+    }
+}
+
+pub fn encode(b: Bundle) -> str fails { Invalid } {
+    b.validate()?
+    std.json.encode(b)
+}
+
+pub fn decode(raw: str) -> Bundle fails { Invalid, std.json.Bad } {
+    let b = std.json.decode<Bundle>(raw)?
+    b.validate()?
+    b
+}

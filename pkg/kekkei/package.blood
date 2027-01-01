@@ -1,0 +1,5 @@
+Package {
+    name: "kekkei"
+    src: "."
+    caps: []
+}

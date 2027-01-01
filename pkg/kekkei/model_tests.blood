@@ -1,0 +1,32 @@
+namespace kekkei
+
+priv fn snap(revision: str) -> Snapshot { Snapshot { repo: "example", revision: revision.clone() } }
+
+test "a form and an agent schema can share an operation" {
+    let m = Map { snapshot: snap("v1"), links: [
+        Link { input: "op:search", output: "form:search", basis: .Declared, relation: "ui.submits", declaration: "search.html#search", origin: "search.blood#run" },
+        Link { input: "op:search", output: "tool:search", basis: .Inferred, relation: "mcp.projects", declaration: "tools.json#search", origin: "search.blood#run" },
+    ] }
+    assert m.dependents("op:search").len() == 2
+    assert m.origins("tool:search").len() == 1
+    assert m.links[m.origins("tool:search")[0]].basis == .Inferred
+    assert m.origins("tool:other").is_empty()
+}
+
+test "missing evidence and revision skew do not authorize an unchanged verdict" {
+    let r = Run { candidate: "v2", baseline: snap("v1"), id: "edit", evidence: "diff.json", findings: [
+        Finding { output: "form:search", changed: false },
+    ] }
+    assert r.outcome(snap("v1"), "form:search") == .Unchanged
+    assert r.outcome(snap("v2"), "form:search") == .Unknown
+    assert r.outcome(snap("v1"), "tool:search") == .Unknown
+    assert r.outcome(Snapshot { repo: "elsewhere", revision: "v1" }, "form:search") == .Unknown
+}
+
+test "conflicting measurements survive" {
+    let r = Run { candidate: "v2", baseline: snap("v1"), id: "edit", evidence: "diff.json", findings: [
+        Finding { output: "a", changed: true },
+        Finding { output: "a", changed: false },
+    ] }
+    assert r.outcome(snap("v1"), "a") == .Conflict
+}

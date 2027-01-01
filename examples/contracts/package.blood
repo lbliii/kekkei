@@ -1,0 +1,6 @@
+Package {
+    name: "contracts"
+    src: "."
+    entry: "contracts.main"
+    deps: [Dep { name: "kekkei" }]
+}
