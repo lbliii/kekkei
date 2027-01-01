@@ -1,42 +1,60 @@
 # Kekkei 血継
 
-**Trace a generated artifact to its source. Find what depends on that source. Check what actually changed.**
+**Find the source of a generated code example and review every recorded copy.**
 
-Kekkei is a small, dependency-free provenance library for [Blood](https://github.com/anomalyco/blood). A producer records relationships while it still knows them. A reviewer or agent can query that record later, even after the output has lost the original references.
-
-Consider one example in a documentation site. Its source appears in a tutorial, a sync guide and an agent cheat sheet. Editing a comment one line inside the example affects all three. Move the same edit one line outside the example and the result changes.
-
-| Output | Inside the marker | Outside the marker |
-| --- | --- | --- |
-| `tutorial.md` | Changed | Unchanged |
-| `sync.md` | Changed | Unchanged |
-| `llms.txt` | Changed | Unchanged |
-
-These observations come from [live Blood Web builds](docs/blood-web.md). Changing a response status from `409` to `410` left the build manifest identical. Kekkei found the edit in exactly three published examples and detected changes to five files.
-
-## Trace a live site
-
-With a [supported Blood Web checkout and linker](docs/blood-web.md#build-a-snapshot), capture the actual build, then follow a line of the agent cheat sheet to its source.
-
-```sh
-blood run bloodweb.main -- capture /path/to/blood-web target/base
-blood run bloodweb.main -- locate target/base/trace.json text:llms.txt 1129
-```
-
-The result points to the handlers region of `server.blood` and the fence in `cheatsheet.md` that included it. [Compare two builds](docs/blood-web.md#review-an-edit) to separate a changed example from an unrelated page edit.
+You’re reading `llms.txt` and notice a wrong status code. Where do you edit it? Which other examples need review? Kekkei keeps the source location and the inclusion site while the docs builder still knows both. A second build tells you which copies actually changed.
 
 ## Try it offline
 
-Use Blood 0.0.30 from the root of this checkout. The workspace has no third-party packages. The first command replays a checked-in fixture, so you can try the example offline.
+From this checkout with [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), run one command. No checkout of Blood Web, package fetch or WebAssembly linker is needed for the demo.
+
+```sh
+blood run bloodweb.main -- demo
+```
+
+The demo reads [two recorded builds](examples/review) of the Blood Web documentation. Start at the first `409` on line 1136. A change to `410` reached three text listings and two HTML pages. The build manifest stayed identical.
+
+```text
+Source  examples/docs/tutorial/step6/server.blood#L48-L79 (base)
+
+changed  text:llms.txt:1129-1160 (candidate)
+  via examples/docs/content/cheatsheet.md#L154
+
+changed  text:tutorial.md:665-696 (candidate)
+  via examples/docs/content/tutorial.md#L188
+  page changed  html:tutorial/index.html
+
+changed  text:sync.md:91-122 (candidate)
+  via examples/docs/content/sync.md#L27
+  page changed  html:sync/index.html
+```
+
+Try a different line or ask for machine-readable results.
+
+```sh
+blood run bloodweb.main -- review examples/review/base.json llms.txt 290
+blood run bloodweb.main -- demo --json
+```
+
+The first query follows an API field to its enclosing declaration and lists its other consumers. With no second build it reports only links. HTML results measure entire pages. Only text listings have individual fingerprints.
+
+## Review a real edit
+
+[Build the pinned Blood Web example](docs/blood-web.md#build-a-snapshot) before and after your edit. Use a trusted checkout. Capture runs the site's builder in a temporary copy. Review reads only the trace files and any file you explicitly supply.
+
+```sh
+blood run bloodweb.main -- review target/base/trace.json llms.txt 1136 target/revised/trace.json --check-file target/base/site/llms.txt
+```
+
+`--check-file` rejects a stale copy before returning line numbers. [Review semantics](docs/blood-web.md#review-an-edit) cover ambiguous copies, removed listings and missing measurements.
+
+## Query by source identity
+
+The older offline example replays the inside and outside comment edits. Use the general inspector to start with a source region.
 
 ```sh
 blood run docsmap.main > docs.json
 blood run inspect.main -- docs.json impact 'source:examples/docs/tutorial/step6/server.blood#handlers'
-```
-
-Start at the other end. A model is reading `llms.txt` and needs the original code. Ask for JSON to get its source ranges, the declarations that included the examples and the evidence for each comparison.
-
-```sh
 blood run inspect.main -- docs.json origins text:llms.txt --json
 ```
 
@@ -72,11 +90,19 @@ for i in bundle.map.origins("text:llms.txt") {
 }
 ```
 
-Copy the [example manifest pattern](examples/contracts/package.blood) in this workspace. The [model](pkg/kekkei/model.blood), [codec](pkg/kekkei/codec.blood) and [inspector](cmd/inspect/main.blood) show the complete path from a Blood value to an agent-readable response.
+To use the core from a separate Blood package, run this from its package directory. This pinned revision contains the same core as the demo. Commit the resulting lockfile.
+
+```sh
+blood pkg add https://github.com/lbliii/kekkei.git --name=kekkei --path=pkg/kekkei --rev=910eb7a33dff9343764501df7163493d41323544
+blood pkg fetch
+blood check --offline
+```
+
+See the [in-workspace example](examples/contracts/package.blood). The [model](pkg/kekkei/model.blood), [codec](pkg/kekkei/codec.blood) and [inspector](cmd/inspect/main.blood) show the complete path from a Blood value to an agent-readable response.
 
 ## Project status
 
-Early prototype. Queries cover direct links within a single repository snapshot. The inspector reads a supplied bundle. It does not scan a checkout or infer the cause of a change. The contract example is illustrative. The offline docs example replays a fixed corpus. Live collection targets the Blood Web example site.
+Experimental · [MIT](LICENSE) · Blood 0.0.30. Queries cover direct links within a single repository snapshot. The inspector reads a supplied bundle. It does not scan a checkout or infer the cause of a change. The contract example is illustrative. The offline docs example replays a fixed corpus. Live collection targets one pinned Blood Web example site. The adapter depends on its expansion call and layout. No upstream changes are required.
 
 Run `blood run checks.main` from the repository root to check, lint and test the workspace and exercise both examples offline. Run `blood run bloodweb.main -- verify target/web` for the live integration exercise. All Kekkei tooling is written in Blood. The live build also uses Git and `wasm-ld`.
 

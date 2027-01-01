@@ -1,0 +1,137 @@
+namespace bloodweb
+
+/// Scope a review by the source identity under a line of the baseline text.
+/// A linked HTML page is measured as a file, never as an individual example.
+@derive(std.Json)
+priv struct CopyReview {
+    side: str
+    declaration: str
+    output: str
+    first: u64
+    last: u64
+    listing: str
+    html: str
+    page: str
+}
+
+@derive(std.Json)
+priv struct Review {
+    version: u64
+    baseline: kekkei.Snapshot
+    candidate: str
+    file_checked: bool = false
+    source: kekkei.Link
+    copies: Vec<CopyReview>
+}
+
+priv fn row(l: Listing, side: str, status: str, page: str) -> CopyReview {
+    CopyReview {
+        side: side.clone(), declaration: l.declaration.clone(),
+        output: l.text.clone(), first: l.first, last: l.last,
+        listing: status.clone(), html: l.html.clone(), page: page.clone(),
+    }
+}
+
+priv fn page_status(run: kekkei.Run, l: Listing) -> str {
+    if l.html.is_empty() { return "" }
+    match run.outcome(run.baseline, l.html) {
+        .Changed => "changed",
+        .Unchanged => "unchanged",
+        _ => "unknown",
+    }
+}
+
+priv fn review(a: Trace, b: Trace, key: str, line: u64, measured: bool) -> Review
+    fails { kekkei.Invalid }
+{
+    let hit = locate(a, key, line)
+    if hit.matches.is_empty() {
+        fail kekkei.Invalid { reason: "no recorded listing at $key:$line. Use a line inside a generated Markdown or llms.txt example." }
+    }
+    if hit.matches.len() != 1 {
+        fail kekkei.Invalid { reason: "multiple listings cover $key:$line" }
+    }
+    if measured && (a.toolchain.is_empty() || a.toolchain != b.toolchain) {
+        fail kekkei.Invalid { reason: "review requires matching recorded Blood toolchains" }
+    }
+    let run = comparison(a, b, "review")?
+    let input = hit.matches[0].input
+    let copies: Vec<CopyReview> = []
+    for l in a.listings {
+        if l.input != input { continue }
+        if !measured {
+            copies.push(row(l, "base", "linked", if l.html.is_empty() { "" } else { "linked" }))
+            continue
+        }
+        let matches = occurrences(b, l)
+        if matches.is_empty() {
+            copies.push(row(l, "base", "removed", page_status(run, l)))
+        } else if matches.len() != 1 || occurrences(a, l).len() != 1 {
+            copies.push(row(l, "base", "ambiguous", page_status(run, l)))
+        } else {
+            let other = b.listings[matches[0]]
+            let status = if l.digest == other.digest { "unchanged" } else { "changed" }
+            copies.push(row(other, "candidate", status, page_status(run, other)))
+        }
+    }
+    if measured {
+        for l in b.listings {
+            if l.input == input && occurrences(a, l).is_empty() {
+                copies.push(row(l, "candidate", "added", page_status(run, l)))
+            }
+        }
+    }
+    Review {
+        version: 1, baseline: snapshot(a),
+        candidate: if measured { b.snapshot.revision.clone() } else { "" },
+        source: hit.matches[0].clone(), copies,
+    }
+}
+
+priv fn summary(r: Review) -> str {
+    let out = "Source  ${r.source.origin} (base)\n"
+    if r.file_checked { out.push("Published file matches the baseline.\n") }
+    if r.candidate.is_empty() { out.push("Linked copies only. Supply a second trace to measure changes.\n") }
+    for c in r.copies {
+        out.push("\n${c.listing}  ${c.output}:${c.first}-${c.last} (${c.side})\n")
+        out.push("  via ${c.declaration}\n")
+        if !c.html.is_empty() { out.push("  page ${c.page}  ${c.html}\n") }
+    }
+    out
+}
+
+priv fn check_file(t: Trace, key: str, digest: str) fails { kekkei.Invalid } {
+    for o in t.outputs {
+        if o.id != key { continue }
+        if o.digest == digest { return }
+        fail kekkei.Invalid { reason: "$key differs from the recorded build. Capture a matching baseline before using these lines." }
+    }
+    fail kekkei.Invalid { reason: "missing output $key in the baseline" }
+}
+
+priv fn review_command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let json = args[args.len() - 1] == "--json"
+    let n = if json { args.len() - 1 } else { args.len() }
+    let checked = n >= 6 && args[n - 2] == "--check-file"
+    if checked { n -= 2 }
+    if (n == 5 && args[4].starts_with("--")) || (n != 4 && n != 5) { std.sys.Stdio.eprintln(HELP); return 2 }
+    let num: Option<u64> = try std.num.parse_u64(args[3])
+    let .Some(line) = num else { std.sys.Stdio.eprintln(HELP); return 2 }
+    if line == 0 { std.sys.Stdio.eprintln(HELP); return 2 }
+    let key = if args[2].starts_with("text:") { args[2].clone() } else { "text:${args[2]}" }
+    let a = read_trace(args[1])?
+    if checked {
+        let bytes = std.sys.Fs.read(args[n + 1])?
+        check_file(a, key, sha256(bytes))?
+    }
+    let report = if n == 5 {
+        let b = read_trace(args[4])?
+        review(a, b, key, line, true)?
+    } else { review(a, a, key, line, false)? }
+    report.file_checked = checked
+    let out = if json { "${std.json.encode(report)}\n" } else { summary(report) }
+    std.sys.Stdio.write_out(out)?
+    0
+}

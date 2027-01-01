@@ -29,6 +29,18 @@ priv fn exercise(dir: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.St
         let _ = run(["$verb"])?
     }
 
+    let demo = run(["run", "bloodweb.main", "--", "demo"])?
+    let data = run(["run", "bloodweb.main", "--", "demo", "--json"])?
+    for path in ["llms.txt", "tutorial.md", "sync.md"] {
+        if !check_report(demo, "changed  text:$path:") { return 1 }
+        if !check_report(data, "\"output\":\"text:$path\"") { return 1 }
+    }
+    for marker in ["server.blood#L48-L79", "cheatsheet.md#L154", "html:sync/index.html", "html:tutorial/index.html"] {
+        if !check_report(demo, marker) || !check_report(data, marker) { return 1 }
+    }
+    let links = run(["run", "bloodweb.main", "--", "review", "examples/review/base.json", "llms.txt", "290"])?
+    if !check_report(links, "pkg/web/form.blood#L21") || !check_report(links, "linked  text:views.md") { return 1 }
+
     let docs = "$dir/docs.json"
     let key = "source:examples/docs/tutorial/step6/server.blood#handlers"
     std.sys.Fs.write(docs, std.bytes.of_str(run(["run", "docsmap.main"])?))?

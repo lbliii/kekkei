@@ -28,6 +28,15 @@ priv fn rerender(base: Trace, info: BuildInfo, label: str) -> Delta
         revision: "test:$label", toolchain: info.toolchain.clone(),
     }
     let next = collect(edited, label)?
+    if label == "inside" || label == "outside" || label == "equal" {
+        let report = review(base, next, "text:llms.txt", 1136, true)?
+        let expected = if label == "outside" { "unchanged" } else { "changed" }
+        require(report.copies.len() == 3, "missing copies in review")?
+        for item in report.copies {
+            require(item.listing == expected, "wrong listing status in $label")?
+            if !item.html.is_empty() { require(item.page == expected, "wrong page status in $label")? }
+        }
+    }
     diff(base, next)?
 }
 
@@ -92,6 +101,7 @@ priv fn verify(checkout: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, st
         }
     }
     std.sys.Fs.write(intro, std.bytes.of_str(sample))?
+    verify_consumers(base, info)?
     let server = "$tree/examples/docs/tutorial/step6/server.blood"
     let original = std.sys.Fs.read_text(server)?
     let marker = "// docs:start handlers"
@@ -128,4 +138,49 @@ priv fn verify(checkout: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, st
             "expected source diagnostic at tutorial.md:188, got ${failed.stderr}")?
     }
     std.sys.Stdio.write_out("Missing and duplicate markers traced to tutorial.md:188.\n")?
+}
+
+/// Compare the consumers recorded before each edit with the files emitted after it.
+/// The build inventory can change too, but is not a documentation consumer.
+priv fn verify_consumers(base: Trace, info: BuildInfo) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let cases: Vec<(str, u64, str, str, str)> = [
+        ("index.md", 16, "examples/docs/samples/ui/intro.blood", "v.button(\"minus\"", "v.button(\"less!\""),
+        ("llms.txt", 874, "examples/docs/samples/server/notes.blood", "move note => //!hl", "move note  => //!hl"),
+        ("llms.txt", 290, "pkg/web/form.blood", "maxlength: Option<u32> = .None", "maxlength: Option<u32> = .Some(40)"),
+        ("sync.md", 47, "examples/docs/tutorial/step6/tasks.blood", "let id = s.room.next_entity_id()", "let id  = s.room.next_entity_id()"),
+        ("deploy.md", 26, "examples/docs/samples/site/build.blood", "site.origin = \"https://example.com\"", "site.origin = \"https://example.org\""),
+    ]
+    for (name, line, path, from, to) in cases {
+        let predicted = review(base, base, "text:$name", line, false)?
+        require(predicted.source.origin.starts_with("$path#L"), "wrong source for $name:$line")?
+        let full = "${info.tree}/$path"
+        let original = std.sys.Fs.read_text(full)?
+        let pos = find_after(original, from, 0, path)?
+        require(!original[(pos + from.len())..].contains(from), "ambiguous probe in $path")?
+        std.sys.Fs.write(full, std.bytes.of_str(original.replace(from, to)))?
+        let delta = rerender(base, info, "$name:$line")?
+        std.sys.Fs.write(full, std.bytes.of_str(original))?
+        require(delta.added.is_empty() && delta.removed.is_empty(), "inventory changed for $path")?
+        let expected: Vec<str> = []
+        for c in predicted.copies {
+            expected.push(c.output.clone())
+            if !c.html.is_empty() { expected.push(c.html.clone()) }
+        }
+        for key in expected { require(includes(delta.changed, key), "false alert $key for $path")? }
+        for key in delta.changed {
+            if key == "file:build-manifest.json" { continue }
+            require(includes(expected, key), "missed $key for $path")?
+        }
+    }
+    let path = "${info.tree}/examples/docs/samples/site/build.blood"
+    let original = std.sys.Fs.read_text(path)?
+    let edited = original.replace("each page loads only what it needs", "each page loads only what it uses!")
+    require(original != edited, "missing control outside build region")?
+    std.sys.Fs.write(path, std.bytes.of_str(edited))?
+    let delta = rerender(base, info, "control")?
+    std.sys.Fs.write(path, std.bytes.of_str(original))?
+    require(delta.changed.is_empty() && delta.added.is_empty() && delta.removed.is_empty()
+        && delta.listings.is_empty(), "an edit outside the build listing reached the site")?
 }

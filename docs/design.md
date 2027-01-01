@@ -83,3 +83,7 @@ The core has no I/O, external dependencies, background index, or authority to fe
 Direct queries scan the links. Each outcome scans a run's findings. This keeps producer order and avoids storage machinery for small bundles. Add an index only after measuring realistic corpora. Multi-hop traversal requires relation-specific semantics, cycle handling and revision checks. A transitive path alone could overstate impact.
 
 The next important test is an independent producer. If a second tool has to translate unrelated concepts into fictional file paths or silently flatten a complex observation, keep those facts in its own model and revise the shared API only for a demonstrated need.
+
+## Compatibility
+
+The core bundle, adapter trace and review report each carry an independent version. Readers accept version 1 of their format. Treat a future incompatible version as a new format. Keep the original source revision, toolchain and build inputs so that traces can be collected again. Rebuild both sides of a comparison with the same adapter when migrating. Pin the package revision while the Blood API and other CLI formats are experimental.

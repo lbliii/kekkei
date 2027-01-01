@@ -63,3 +63,53 @@ test "distinguish a changed page from a changed listing" {
     assert diff(base, newer)?.listings[0].status == "removed"
     assert diff(newer, base)?.listings[0].status == "added"
 }
+
+test "review separates the listing from its page and never infers a measurement" {
+    let a = demo("base", SAMPLE)
+    let b = demo("candidate", SAMPLE)
+    let key = "text:guide.md"
+    let links = review(a, a, key, 19, false)?
+    assert links.copies[0].listing == "linked" && links.copies[0].page == "linked"
+    assert (try { review(a, b, key, 19, true)? }) is .Err(_)
+    a.toolchain = "one"
+    b.toolchain = "two"
+    assert (try { review(a, b, key, 19, true)? }) is .Err(_)
+    b.toolchain = "one"
+    b.outputs[1].digest = SAMPLE.replace("c", "d")
+    b.listings[0].first = 20
+    let hit = review(a, b, key, 18, true)?
+    assert hit.copies[0].listing == "unchanged" && hit.copies[0].page == "changed"
+    assert hit.copies[0].first == 20 && hit.copies[0].side == "candidate"
+    assert (try { review(a, b, key, 22, true)? }) is .Err(_)
+    b.listings.truncate(0)
+    b.outputs.truncate(1)
+    let missing = review(a, b, key, 18, true)?
+    assert missing.copies[0].listing == "removed" && missing.copies[0].side == "base"
+    assert missing.copies[0].page == "unknown"
+}
+
+test "review includes new consumers and refuses to guess between repeated copies" {
+    let a = demo("base", SAMPLE)
+    let b = demo("candidate", SAMPLE)
+    a.toolchain = "one"
+    b.toolchain = "one"
+    let key = "text:guide.md"
+    let extra = demo("extra", SAMPLE)
+    extra.listings[0].text = "text:other.md"
+    extra.listings[0].html = ""
+    b.outputs.push(Output { id: "text:other.md", digest: SAMPLE.clone() })
+    b.listings.push(extra.listings[0].clone())
+    b.listings.push(a.listings[0].clone())
+    let result = review(a, b, key, 20, true)?
+    assert result.copies.len() == 2
+    assert result.copies[0].listing == "ambiguous"
+    assert result.copies[1].listing == "added"
+    assert (try { review(b, a, key, 20, true)? }) is .Err(_)
+}
+
+test "reject stale published text even if the size and line number still match" {
+    let base = demo("original", sha256(std.bytes.of_str("409")))
+    check_file(base, "text:guide.md", sha256(std.bytes.of_str("409")))?
+    assert (try { check_file(base, "text:guide.md", sha256(std.bytes.of_str("410")))? }) is .Err(_)
+    assert (try { check_file(base, "text:other.md", SAMPLE)? }) is .Err(_)
+}

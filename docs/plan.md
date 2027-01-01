@@ -8,19 +8,15 @@
 
 The pure Blood package represents source links and independent output observations. The inspector queries either direction, in text or JSON. The [live integration](blood-web.md) captures actual Blood Web builds. Blood handles staging, compilation, collection and verification. A separate fixture supports offline use. An independent example renders a flag and a tool field from one search option. These establish feasibility. Demand for a standalone package remains untested.
 
-## 1 · Live docs adapter — implemented for the pinned site
+## 1 · Repeat the evidence
 
-- Accept a local Blood Web checkout, a pinned revision and a destination for the bundle. Start with the [current fixture](../examples/docsmap/README.md).
-- Record inclusion sites using the native fence parser before expansion. Retain raw source regions and the original reference through aliases, dedenting and generated API signatures. Collect emitted output identities from the actual build.
-- Compare generated Markdown and agent text at two revisions. Keep missing files, failed builds and incomplete coverage explicit. A partial build cannot certify an unchanged file.
-- Reproduce the inside and outside control edits, then add moved markers, multiple declarations, missing names, non-ASCII text and repeated uses. A broken reference must point to the authoring location.
-- Keep the adapter independent of upstream changes. If integration forces a fork, document the missing extension point first.
+The [live check](blood-web.md#repeat-the-experiment) now compares predicted consumers with actual builds for edits to a counter, an RPC example, a generated API declaration, a sync handler and a deploy example. A nearby test title is the negative control. The offline demo covers the equal-size status change. Re-run both whenever the adapter or pinned checkout changes.
 
-**Demonstrated:** start from a published snippet, locate the right owning source, then list both human-facing pages and the agent copy. A nearby unrelated edit causes no false alert. Results include revision and evidence.
+**Integration cost:** the adapter currently instruments a temporary builder and compiles five WebAssembly entry points. If repeat reviews are too slow, measure the cost of reusing the last clean trace and rebuilding only the candidate. Track the cost of maintaining the expansion hook separately.
 
 ## 2 · Prove value against search
 
-Give a maintainer or agent the same pinned checkout in two fresh sessions. Keep the tasks and model fixed. Alternate which condition goes first. In one session allow normal repository tools. In the other add the Kekkei report. Use held-out examples, including edits with no downstream change.
+Start with a maintainer who has an actual example to change. Ask where they would edit it and what they would review. Record whether the report changed their decision. For a controlled comparison, give a maintainer or agent the same pinned checkout in two fresh sessions. Keep the tasks and model fixed. Alternate which condition goes first. In one session allow normal repository tools. In the other add the Kekkei report. Use held-out examples, including edits with no downstream change.
 
 | Task | Measure first |
 | --- | --- |
@@ -39,8 +35,7 @@ Start with a Milo-style command where the flag, MCP input schema and help text s
 
 ## 4 · Release only the useful surface
 
-- Decide license and visibility with the owner before public distribution. MIT matches the existing Python projects.
-- Verify installation from a separate workspace at a pinned revision. Document toolchain support and a migration policy for the wire format.
+- The core imported successfully in a standalone Blood package at the [pinned revision](../README.md#use-the-library). Keep that check when cutting releases. See [MIT](../LICENSE) and [format compatibility](design.md#compatibility).
 - Keep golden JSON examples for both producers, verify private inputs stay private, and measure representative lookup costs.
 - Add a read-only MCP interface once CLI and JSON results agree on unseen cases. Keep evidence references useful in plain text as well as structured content.
 
