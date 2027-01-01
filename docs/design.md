@@ -67,10 +67,15 @@ Use `kekkei.encode` and `kekkei.decode` at the exchange boundary. Both validate 
 
 `compare_text` uses exact string equality. An output can change for many reasons. When ten snippets appear in a page, the page-level verdict alone cannot identify which snippet changed. Keep runs separate. Never collapse observed, missing or conflicting evidence into a single flag for an entire dependency tree.
 
+### Following indirect inputs
+
+`Map.downstream(root)` walks a single snapshot breadth first. Each step retains the link index and the distance to its input plus one. Expand each distinct node once. Every outgoing edge of a reachable node appears, including parallel links, a cycle back to the root, and a second path to a directly linked page. For instance, an HTML page can both display an example and reference an index compiled from that example. Check each link's output independently. A changed input never certifies a changed output.
+
 ### CLI
 
 ```text
 inspect BUNDLE impact INPUT [--json]
+inspect BUNDLE downstream INPUT [--json]
 inspect BUNDLE origins OUTPUT [--json]
 ```
 
@@ -80,7 +85,7 @@ Exit 0 means the query ran, including empty matches. Exit 1 reports a read or de
 
 The core has no I/O, external dependencies, background index, or authority to fetch an evidence locator. Producers choose what can leave their process. A link can reveal a private path, so review identifiers and locators before sharing. Use trusted, bounded inputs in this prototype. A reported locator never authorizes an agent to open, execute or mutate anything.
 
-Direct queries scan the links. Each outcome scans a run's findings. This keeps producer order and avoids storage machinery for small bundles. Add an index only after measuring realistic corpora. Multi-hop traversal requires relation-specific semantics, cycle handling and revision checks. A transitive path alone could overstate impact.
+Direct queries scan the links. Each outcome scans a run's findings. This keeps producer order and avoids storage machinery for small bundles. Add an index only after measuring realistic corpora. The walk scans the link vector once per reachable node. Domain-specific conditions belong to the producer. A transitive path alone can overstate impact.
 
 The next important test is an independent producer. If a second tool has to translate unrelated concepts into fictional file paths or silently flatten a complex observation, keep those facts in its own model and revise the shared API only for a demonstrated need.
 

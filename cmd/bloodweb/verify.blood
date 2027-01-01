@@ -102,6 +102,7 @@ priv fn verify(checkout: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     }
     std.sys.Fs.write(intro, std.bytes.of_str(sample))?
     verify_consumers(base, info)?
+    verify_indirect(base, info)?
     let server = "$tree/examples/docs/tutorial/step6/server.blood"
     let original = std.sys.Fs.read_text(server)?
     let marker = "// docs:start handlers"
@@ -183,4 +184,46 @@ priv fn verify_consumers(base: Trace, info: BuildInfo) needs { std.sys.Fs, std.s
     std.sys.Fs.write(path, std.bytes.of_str(original))?
     require(delta.changed.is_empty() && delta.added.is_empty() && delta.removed.is_empty()
         && delta.listings.is_empty(), "an edit outside the build listing reached the site")?
+}
+
+/// Hold the executable and WebAssembly assets fixed, as in the review pilot.
+/// Check the paths to republish and the subset changed only by search.
+priv fn verify_indirect(base: Trace, info: BuildInfo) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let cases: Vec<(str, u64, str, u64, str, str, u64, u64)> = [
+        ("tutorial.md", 523, "examples/docs/tutorial/step5/tasks.blood", 47, "placeholder: \"New task\"", "placeholder: \"PlanNow\"", 17, 15),
+        ("llms.txt", 193, "examples/docs/samples/ui/views.blood", 83, "\"Book a table\"", "\"typed_form\"", 3, 0),
+        ("llms.txt", 319, "pkg/web/types.blood", 94, "= \"\"", "= \"cta_text\"", 1, 0),
+        ("llms.txt", 1121, "examples/docs/tutorial/step6/store.blood", 22, "A task needs a title.", "A task needs short_title.", 19, 14),
+        ("llms.txt", 898, "examples/docs/samples/server/notes.blood", 71, "Groceries", "WeeklyList", 18, 15),
+        ("llms.txt", 148, "examples/docs/samples/ui/parts.blood", 93, "\"Clear\"", "\"Empty\"", 3, 0),
+    ]
+    for (name, line, file, raw_line, from, to, total, only) in cases {
+        let prediction = scope_at(base, "text:$name", line)?
+        require(prediction.source.origin.starts_with("$file#L"), "wrong origin for $name:$line")?
+        let path = "${info.tree}/$file"
+        let original = std.sys.Fs.read_text(path)?
+        let lines = original.lines()
+        let current = lines[raw_line - 1]
+        require(current.contains(from), "missing edit in $file:$raw_line")?
+        let offset: u64 = 0
+        for i in 0..(raw_line - 1) { offset += lines[i].len() + 1 }
+        let edit = "${original[..offset]}${current.replace(from, to)}${original[(offset + current.len())..]}"
+        std.sys.Fs.write(path, std.bytes.of_str(edit))?
+        let delta = rerender(base, info, "$name:$line")?
+        std.sys.Fs.write(path, std.bytes.of_str(original))?
+        let expected = prediction.direct.clone()
+        for other in prediction.overlapping { unique(mut expected, other.output) }
+        if only > 0 {
+            for html in prediction.if_index_url_changes { unique(mut expected, html) }
+        }
+        let actual: Vec<str> = []
+        for id in delta.changed {
+            if id.starts_with("html:") || id.starts_with("text:") { actual.push(id.clone()) }
+        }
+        require(expected.len() == total && actual.len() == total
+            && delta.search.reference_only.len() == only, "wrong coverage for $file:$raw_line")?
+        for id in expected { require(includes(actual, id), "unexpected projection $id")? }
+    }
 }

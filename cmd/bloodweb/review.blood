@@ -22,6 +22,7 @@ priv struct Review {
     file_checked: bool = false
     source: kekkei.Link
     copies: Vec<CopyReview>
+    site_search: Option<SearchDelta> = .None
 }
 
 priv fn row(l: Listing, side: str, status: str, page: str) -> CopyReview {
@@ -85,6 +86,7 @@ priv fn review(a: Trace, b: Trace, key: str, line: u64, measured: bool) -> Revie
         version: 1, baseline: snapshot(a),
         candidate: if measured { b.snapshot.revision.clone() } else { "" },
         source: hit.matches[0].clone(), copies,
+        site_search: if measured { .Some(search_diff(a, b)) } else { .None },
     }
 }
 
@@ -96,6 +98,11 @@ priv fn summary(r: Review) -> str {
         out.push("\n${c.listing}  ${c.output}:${c.first}-${c.last} (${c.side})\n")
         out.push("  via ${c.declaration}\n")
         if !c.html.is_empty() { out.push("  page ${c.page}  ${c.html}\n") }
+    }
+    if r.site_search is .Some(search) && search.status != "unknown" {
+        out.push("\nSite search index  ${search.status} (whole build)\n")
+        for page in search.reference_only { out.push("  index URL only  $page\n") }
+        for page in search.reference_and_other_changes { out.push("  index URL and other edits  $page\n") }
     }
     out
 }

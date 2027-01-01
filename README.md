@@ -100,9 +100,13 @@ blood check --offline
 
 See the [in-workspace example](examples/contracts/package.blood). The [model](pkg/kekkei/model.blood), [codec](pkg/kekkei/codec.blood) and [inspector](cmd/inspect/main.blood) show the complete path from a Blood value to an agent-readable response.
 
+## Which pages need republishing?
+
+A button rename can change a single example and still touch every HTML page through the shared search index. [Track indirect dependencies](docs/blood-web.md#follow-the-search-index) to separate pages that only picked up the new index address from pages with other edits. In a [small agent pilot](docs/agent-pilot.md), both groups found every affected file. Agents with a ready trace retrieved less output.
+
 ## Project status
 
-Experimental · [MIT](LICENSE) · Blood 0.0.30. Queries cover direct links within a single repository snapshot. The inspector reads a supplied bundle. It does not scan a checkout or infer the cause of a change. The contract example is illustrative. The offline docs example replays a fixed corpus. Live collection targets one pinned Blood Web example site. The adapter depends on its expansion call and layout. No upstream changes are required.
+Experimental · [MIT](LICENSE) · Blood 0.0.30. Queries cover direct and indirect links within a single repository snapshot. The inspector reads a supplied bundle. It does not scan a checkout or infer the cause of a change. The contract example is illustrative. The offline docs example replays a fixed corpus. Live collection targets one pinned Blood Web example site. The adapter depends on its expansion call and layout. No upstream changes are required.
 
 Run `blood run checks.main` from the repository root to check, lint and test the workspace and exercise both examples offline. Run `blood run bloodweb.main -- verify target/web` for the live integration exercise. All Kekkei tooling is written in Blood. The live build also uses Git and `wasm-ld`.
 
