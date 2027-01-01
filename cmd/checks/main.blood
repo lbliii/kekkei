@@ -1,0 +1,78 @@
+/// Offline workspace checks and end-to-end CLI contracts. Run from the repository root.
+namespace checks
+
+priv fn command(args: [str]) -> std.sys.Command {
+    let cmd = std.sys.command("blood")
+    std.sys.arg(mut cmd, args[0])
+    std.sys.arg(mut cmd, "--offline")
+    for i in 1..args.len() { std.sys.arg(mut cmd, args[i]) }
+    cmd
+}
+
+priv fn run(args: [str]) -> str needs { std.sys.Process }
+    fails { std.sys.IoError, std.sys.Nonzero }
+{
+    std.sys.Process.run(command(args))?.stdout
+}
+
+priv fn check_report(text: str, expected: str) -> bool needs { std.sys.Stdio } {
+    if text.contains(expected) { return true }
+    std.sys.Stdio.eprintln("Missing from report: $expected")
+    false
+}
+
+priv fn exercise(dir: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.sys.Nonzero }
+{
+    for verb in ["check", "lint", "test"] {
+        std.sys.Stdio.eprintln("blood $verb")
+        let _ = run(["$verb"])?
+    }
+
+    let docs = "$dir/docs.json"
+    let key = "source:examples/docs/tutorial/step6/server.blood#handlers"
+    std.sys.Fs.write(docs, std.bytes.of_str(run(["run", "docsmap.main"])?))?
+    let report = run(["run", "inspect.main", "--", docs.clone(), "impact", key.clone()])?
+    let matches: u64 = 0
+    for line in report.lines() { if line.starts_with("text:") { matches += 1 } }
+    if matches != 3 { std.sys.Stdio.eprintln("Unexpected docs impact: $matches"); return 1 }
+    for path in ["tutorial.md", "sync.md", "llms.txt"] {
+        if !check_report(report, "handlers/inside  text:$path  changed") { return 1 }
+        if !check_report(report, "handlers/outside  text:$path  unchanged") { return 1 }
+    }
+    let reverse = run(["run", "inspect.main", "--", docs, "origins", "text:llms.txt", "--json"])?
+    if !check_report(reverse, "\"input\":\"$key\"") { return 1 }
+
+    let contract = "$dir/contract.json"
+    std.sys.Fs.write(contract, std.bytes.of_str(run(["run", "contracts.main"])?))?
+    let rename = run(["run", "inspect.main", "--", contract.clone(), "impact", "option:search.term"])?
+    for item in ["cli:search  changed", "tool:search  changed", "form:search  unknown"] {
+        if !check_report(rename, "rename  $item") { return 1 }
+    }
+    let unknown = run(["run", "inspect.main", "--", contract, "origins", "other", "--json"])?
+    if !check_report(unknown, "\"matches\":[]") { return 1 }
+    let invalid = std.sys.Process.run_status(command([
+        "run", "inspect.main", "--", "examples/docsmap/origins.json", "origins", "other",
+    ]))?
+    if !(invalid.status is .Code { code: 1 }) {
+        std.sys.Stdio.eprintln("Expected raw producer input to be rejected.")
+        return 1
+    }
+    std.sys.Stdio.write_out("Workspace and CLI checks complete.\n")?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let temp = std.r#test.TempDir.with_prefix("kekkei-checks")?
+    let dir = temp.path()
+    defer std.r#test.TempDir.close_quiet(move temp)
+    exercise(dir) catch {
+        std.sys.Nonzero { output } => {
+            std.sys.Stdio.eprintln("${output.stderr}${output.stdout}")
+            1
+        },
+        e => fail e,
+    }
+}

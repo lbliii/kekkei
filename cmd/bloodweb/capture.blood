@@ -1,0 +1,56 @@
+namespace bloodweb
+
+priv fn destination(repo: str, raw: str) -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, kekkei.Invalid }
+{
+    if std.sys.Fs.exists(raw)? {
+        fail kekkei.Invalid { reason: "destination exists: $raw" }
+    }
+    let dest = std.sys.Fs.resolve(raw)?
+    if dest == repo || dest.starts_with("$repo/") || std.sys.Fs.exists(dest)? {
+        fail kekkei.Invalid { reason: "choose a new destination outside the checkout: $dest" }
+    }
+    dest
+}
+
+priv struct BuildInfo { tree: str, head: str, revision: str, toolchain: str }
+
+priv fn prepare(repo: str, tree: str) -> BuildInfo needs { std.sys.Process, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, kekkei.Invalid }
+{
+    let prefix = run(repo, "git", ["rev-parse", "--show-prefix"])?
+    if !prefix.trim().is_empty() { fail kekkei.Invalid { reason: "pass the checkout root" } }
+    let head = run(repo, "git", ["rev-parse", "HEAD"])?.trim()
+    let revision = stage(repo, tree)?
+    let toolchain = run(tree, "blood", ["--version"])?.trim()
+    build(tree)?
+    BuildInfo { tree: tree.clone(), head, revision, toolchain }
+}
+
+priv fn capture(args: [str]) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let repo = std.sys.Fs.resolve(args[1])?
+    let dest = destination(repo, args[2])?
+    let label = if args.len() == 5 { args[4].clone() } else { std.path.file_name(dest) ?? "" }
+    if !valid_name(label, true) {
+        fail kekkei.Invalid { reason: "use a nonempty label with letters, numbers, dots, underscores or hyphens" }
+    }
+    let parent = std.path.parent(dest) ?? "."
+    std.sys.Fs.make_dir_all(parent)?
+    let temp = std.r#test.TempDir.new_in(parent, "kekkei")?
+    let dir = temp.path()
+    defer cleanup(move temp)
+    let tree = "$dir/src"
+    let result = "$dir/result"
+    let info = prepare(repo, tree)?
+    let trace = collect(info, label)?
+    let data = kekkei.encode(bundle(trace, []))?
+    std.sys.Fs.make_dir_all(result)?
+    std.sys.Fs.write("$result/trace.json", std.bytes.of_str("${std.json.encode_pretty(trace)}\n"))?
+    std.sys.Fs.write("$result/bundle.json", std.bytes.of_str("$data\n"))?
+    std.sys.Fs.rename("$tree/target/site", "$result/site")?
+    if std.sys.Fs.exists(dest)? { fail kekkei.Invalid { reason: "destination exists: $dest" } }
+    std.sys.Fs.rename(result, dest)?
+    std.sys.Stdio.write_out("$label: ${trace.listings.len()} source links, ${trace.outputs.len()} published files\n")?
+}

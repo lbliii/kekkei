@@ -18,16 +18,16 @@ The baseline produced 61 files. The instrumented site was byte-for-byte identica
 
 ## Build a snapshot
 
-Use Blood 0.0.30, Git, Python 3.9+ and `wasm-ld` on your PATH, or set `BLOOD_WASM_LD` to the absolute linker path. Run these commands from Kekkei. Only build trusted checkouts. The driver compiles and executes the checkout's site builder.
+Use Blood 0.0.30, Git and `wasm-ld` on your PATH, or set `BLOOD_WASM_LD` to the absolute linker path. Run these commands from Kekkei. Only build trusted checkouts. The driver compiles and executes the checkout's site builder.
 
 ```sh
 git clone https://github.com/anomalyco/blood-web.git target/web
 git -C target/web checkout --detach 8c85c3e72a82c64792a0ede1a312526b9948f596
 (cd target/web && blood pkg fetch)
-python3 scripts/blood-web.py target/web target/base
+blood run bloodweb.main -- capture target/web target/base
 ```
 
-Each destination must be new and outside the Blood Web checkout. The driver includes the working contents of Git-tracked files, including local edits. Stage new files with Git if you want them included. It excludes untracked files, refuses symlinks, and never edits the original checkout. The snapshot records a digest over paths and contents as well as the Git HEAD for context.
+Each destination must be new and outside the Blood Web checkout. The driver includes the working contents of Git-tracked files, including local edits. Stage new files with Git if you want them included. It excludes untracked files, refuses symlinks, and never edits the original checkout. Use a POSIX host with UTF-8 paths. The snapshot records a digest over paths and contents as well as the Git HEAD for context.
 
 - `site/` is the published directory. Keep the other files private unless their source paths and metadata have been reviewed.
 - `trace.json` holds the text ranges, per-listing and file digests, snapshot, toolchain and label.
@@ -44,10 +44,10 @@ Line numbers are one-based and inclusive. The line lookup covers example bodies 
 
 ## Review an edit
 
-Edit the checkout, then build to a different destination. Each candidate needs its own label, which defaults to the destination name.
+Edit the checkout, then build to a different destination. Each candidate needs its own label, which defaults to the destination name. Override it with `--label short-name` after the destination.
 
 ```sh
-python3 scripts/blood-web.py target/web target/revised
+blood run bloodweb.main -- capture target/web target/revised
 blood run bloodweb.main -- diff target/base/trace.json target/revised/trace.json
 blood run bloodweb.main -- compare target/base/trace.json target/revised/trace.json > target/review.json
 blood run inspect.main -- target/review.json impact 'source:examples/docs/tutorial/step6/server.blood#handlers' --json
@@ -59,17 +59,17 @@ blood run inspect.main -- target/review.json impact 'source:examples/docs/tutori
 
 ## How collection works
 
-1. [The Python driver](../scripts/blood-web.py) stages an isolated source tree and builds the search island and four demos with the upstream WebAssembly flags. It inserts a call before `web.docs.expand` and appends the [Blood observer](../adapters/blood-web/capture.blood) to the temporary builder. It restores the original source before running the builder.
+1. [The Blood driver](../cmd/bloodweb/stage.blood) stages an isolated source tree and builds the search island and four demos with the upstream WebAssembly flags. It inserts a call before `web.docs.expand` and appends the [Blood observer](../adapters/blood-web/capture.blood) to the temporary builder. It restores the original source before running the builder.
 2. The observer uses the site's own source reader, aliases, fence parser, snippet extractor, signature renderer and expander. The temporary records retain each original reference and rendered body. Missing or ambiguous regions fail at the authoring location.
-3. The driver joins the emitted page manifest to the captured documents. It matches complete expanded fences in publication order and locates each declaration within its fence. It fingerprints the observed text lines and every published file, then discards the transient body records.
-4. [Blood commands](../cmd/bloodweb) produce the typed Kekkei bundle and perform lookups and comparisons. The driver moves the result into place only after successful collection and validation.
+3. [The collector](../cmd/bloodweb/collect.blood) joins the emitted page manifest to the captured documents. It matches complete expanded fences in publication order and locates each declaration within its fence. It fingerprints the observed text lines and every published file, then discards the transient body records.
+4. [Blood commands](../cmd/bloodweb/main.blood) produce the typed Kekkei bundle and perform lookups and comparisons. The driver moves the result into place only after successful collection and validation.
 
 This is an integration with a particular builder. An upstream change to its expansion call or site layout can require an adapter update. The driver checks for a unique hook. HTML dependencies come from the page manifest, while only text outputs have per-listing measurements. Other assets are inventoried without attributing them to individual snippets. Compare builds with the same toolchain and settings. A difference alone does not establish causation.
 
 ## Repeat the experiment
 
 ```sh
-python3 scripts/test-blood-web.py target/web
+blood run bloodweb.main -- verify target/web
 ```
 
-Start from a pristine pinned checkout. This opt-in test compiles once, then exercises the real builder in temporary storage. It covers the edits above, individual declarations within a grouped API listing, a repeated inclusion after Unicode prose, and missing or duplicate source markers. The normal `sh scripts/check.sh` remains offline and independent of a Blood Web checkout.
+Start from a pristine pinned checkout. This [opt-in test](../cmd/bloodweb/verify.blood) compiles the site builder once, then exercises the real builder in temporary storage. It covers the edits above, individual declarations within a grouped API listing, a repeated inclusion after Unicode prose, and missing or duplicate source markers. The normal `blood run checks.main` remains offline and independent of a Blood Web checkout.

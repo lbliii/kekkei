@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.30"
-    members: ["pkg/kekkei", "cmd/inspect", "cmd/bloodweb", "examples/docsmap", "examples/contracts"]
+    members: ["pkg/kekkei", "cmd/inspect", "cmd/checks", "cmd/bloodweb", "examples/docsmap", "examples/contracts"]
 }

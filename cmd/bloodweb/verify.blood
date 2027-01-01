@@ -1,0 +1,116 @@
+namespace bloodweb
+
+/// Opt-in integration exercise. Only the isolated tree is edited. Each run
+/// starts from the original text, with fresh observer records and site output.
+priv const HANDLERS: str = "source:examples/docs/tutorial/step6/server.blood#handlers"
+
+priv fn require(ok: bool, reason: str) fails { kekkei.Invalid } {
+    if !ok { fail kekkei.Invalid { reason: reason.clone() } }
+}
+
+priv fn render(tree: str) -> std.sys.Output needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError }
+{
+    let dir = "$tree/target/kekkei"
+    std.sys.Fs.remove_tree(dir)?
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Process.run_status(command(tree, "./target/docs-site-build", ["target/site", "--clean"]))?
+}
+
+priv fn rerender(base: Trace, info: BuildInfo, label: str) -> Delta
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let r = render(info.tree)?
+    require(r.status is .Code { code: 0 }, "$label failed: ${r.stderr}")?
+    let edited = BuildInfo {
+        tree: info.tree.clone(), head: info.head.clone(),
+        revision: "test:$label", toolchain: info.toolchain.clone(),
+    }
+    let next = collect(edited, label)?
+    diff(base, next)?
+}
+
+priv fn verify_locations(base: Trace) fails { kekkei.Invalid } {
+    require(base.listings.len() == 333, "unexpected listing count for the pinned checkout")?
+    let found = locate(base, "text:llms.txt", 1129)
+    require(found.matches.len() == 1 && found.matches[0].input == HANDLERS, "handler lookup failed")?
+    for l in base.listings {
+        if !l.input.ends_with("#TestApp.submit") { continue }
+        let api = locate(base, l.text, l.first)
+        require(api.matches.len() == 1 && api.matches[0].input == l.input, "grouped API lookup failed")?
+        return
+    }
+    fail kekkei.Invalid { reason: "missing grouped API listing" }
+}
+
+priv fn verify_changes(label: str, delta: Delta) needs { std.sys.Stdio }
+    fails { std.sys.IoError, kekkei.Invalid }
+{
+    require(delta.added.is_empty() && delta.removed.is_empty(), "$label changed the output inventory")?
+    let expected: Vec<str> = []
+    if label != "outside" {
+        for key in ["text:tutorial.md", "text:sync.md", "text:llms.txt",
+                    "html:tutorial/index.html", "html:sync/index.html"] {
+            expected.push(key.clone())
+        }
+    }
+    if label == "inside" { expected.push("file:build-manifest.json") }
+    for key in expected { require(includes(delta.changed, key), "$label missed $key")? }
+    require(delta.changed.len() == expected.len(), "$label has unexpected output changes")?
+    let count: u64 = if label == "outside" { 0 } else { 3 }
+    require(delta.listings.len() == count, "$label changed unexpected listings")?
+    for item in delta.listings {
+        require(item.input == HANDLERS && item.status == "changed", "$label mismatched ${item.input}")?
+    }
+    std.sys.Stdio.write_out("$label  ${std.json.encode(delta.changed)}\n")?
+}
+
+priv fn verify(checkout: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let repo = std.sys.Fs.resolve(checkout)?
+    let temp = std.r#test.TempDir.with_prefix("kekkei-verify")?
+    let dir = temp.path()
+    defer cleanup(move temp)
+    let tree = "$dir/src"
+    let info = prepare(repo, tree)?
+    let base = collect(info, "base")?
+    verify_locations(base)?
+    let server = "$tree/examples/docs/tutorial/step6/server.blood"
+    let original = std.sys.Fs.read_text(server)?
+    let marker = "// docs:start handlers"
+    let note = "// Kekkei tracks this edit."
+    let at = find_after(original, marker, 0, server)?
+    let status = "http.Response.status(409)"
+    let pos = find_after(original, status, at, server)?
+    let equal = "${original[..pos]}http.Response.status(410)${original[(pos + status.len())..]}"
+    let cases = [
+        ("inside", original.replace(marker, "$marker\n$note")),
+        ("outside", original.replace(marker, "$note\n$marker")),
+        ("equal", move equal),
+    ]
+    for (label, edited) in cases {
+        std.sys.Fs.write(server, std.bytes.of_str(edited))?
+        verify_changes(label, rerender(base, info, label)?)?
+    }
+    std.sys.Fs.write(server, std.bytes.of_str(original))?
+    let page = "$tree/examples/docs/content/index.md"
+    let text = std.sys.Fs.read_text(page)?
+    let repeated = "$text\nRésumé 血継\n\n```blood sample=samples/ui/intro.blood#counter\n```\n"
+    std.sys.Fs.write(page, std.bytes.of_str(repeated))?
+    let delta = rerender(base, info, "repeated")?
+    let ambiguous = false
+    for edit in delta.listings {
+        if edit.status == "ambiguous" && edit.input.ends_with("#counter") { ambiguous = true }
+    }
+    require(ambiguous, "repeated source was not reported as ambiguous")?
+    std.sys.Fs.write(page, std.bytes.of_str(text))?
+    for replacement in ["// docs:start unknown", "$marker\n$marker"] {
+        std.sys.Fs.write(server, std.bytes.of_str(original.replace(marker, replacement)))?
+        let failed = render(tree)?
+        require(!(failed.status is .Code { code: 0 }) && failed.stderr.contains("tutorial.md:188"),
+            "expected source diagnostic at tutorial.md:188, got ${failed.stderr}")?
+    }
+    std.sys.Stdio.write_out("Missing and duplicate markers traced to tutorial.md:188.\n")?
+}

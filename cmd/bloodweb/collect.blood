@@ -1,0 +1,183 @@
+namespace bloodweb
+
+@derive(std.Json)
+priv struct Target { name: str, first: u64, last: u64, body: str }
+
+@derive(std.Json)
+priv struct Fence { line: u64, path: str, kind: str, rendered: str, targets: Vec<Target> }
+
+@derive(std.Json)
+priv struct Page { route: str, file: str }
+
+@derive(std.Json)
+priv struct Manifest { pages: Vec<Page> }
+
+priv struct Projection { slug: str, text: str, html: str }
+
+priv fn valid_name(s: str, label: bool) -> bool {
+    if s.is_empty() || s == "." || s == ".." { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '-' || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { continue }
+        if label && (c == '_' || c == '.' || (c >= 'A' && c <= 'Z')) { continue }
+        return false
+    }
+    true
+}
+
+priv fn files(root: str) -> Vec<str> needs { std.sys.Fs }
+    fails { std.sys.IoError, kekkei.Invalid }
+{
+    let paths: Vec<str> = []
+    let dirs: Vec<str> = [""]
+    while (try dirs.pop()) is .Ok(prefix) {
+        let directory = std.sys.Fs.list_lossless("$root/$prefix")?
+        if !directory.invalid.is_empty() {
+            fail kekkei.Invalid { reason: "non-UTF-8 output path in $root/$prefix" }
+        }
+        for entry in directory.entries {
+            let rel = "$prefix${entry.name}"
+            match entry.kind {
+                .File => paths.push(move rel),
+                .Dir => dirs.push("$rel/"),
+                _ => fail kekkei.Invalid { reason: "unexpected output at $root/$rel" },
+            }
+        }
+    }
+    // Compare path components, so auth/index.html stays before auth.md.
+    paths.sort_by_key({ path => path.replace("/", "\x00") })
+    paths
+}
+
+priv fn includes(paths: [str], name: str) -> bool {
+    for path in paths { if path == name { return true } }
+    false
+}
+
+priv fn projections(manifest: Manifest, paths: [str], captures: [str]) -> Vec<Projection>
+    fails { kekkei.Invalid }
+{
+    let pages: Vec<Projection> = [Projection { slug: "cheatsheet", text: "llms.txt", html: "" }]
+    for page in manifest.pages {
+        let route = page.route
+        let slug = if route == "/" { "index" } else {
+            if !route.starts_with("/") || !route.ends_with("/") {
+                fail kekkei.Invalid { reason: "unexpected route $route" }
+            }
+            route[1..(route.len() - 1)].clone()
+        }
+        if !valid_name(slug, false) || !includes(paths, page.file) {
+            fail kekkei.Invalid { reason: "invalid or missing page $route" }
+        }
+        for prior in pages {
+            if prior.slug == slug || prior.html == page.file {
+                fail kekkei.Invalid { reason: "duplicate page $route" }
+            }
+        }
+        pages.push(Projection { text: "$slug.md", html: page.file.clone(), slug })
+    }
+    for p in pages {
+        if !includes(paths, p.text) || !includes(captures, "${p.slug}.json") {
+            fail kekkei.Invalid { reason: "missing output or capture for ${p.slug}" }
+        }
+    }
+    if captures.len() != pages.len() {
+        fail kekkei.Invalid { reason: "captures disagree with emitted route manifest" }
+    }
+    pages
+}
+
+priv fn output_id(path: str, pages: [Projection]) -> str {
+    for page in pages {
+        if path == page.text { return "text:$path" }
+        if path == page.html { return "html:$path" }
+    }
+    "file:$path"
+}
+
+priv fn unpad(s: str) -> str {
+    let end = s.len()
+    while end > 0 && s.byte(end - 1) == '\n' { end -= 1 }
+    s[..end].clone()
+}
+
+priv fn find_after(s: str, needle: str, offset: u64, at: str) -> u64 fails { kekkei.Invalid } {
+    if offset <= s.len() && !needle.is_empty() {
+        if (try s[offset..].find(needle)) is .Ok(pos) { return pos + offset }
+    }
+    fail kekkei.Invalid { reason: "$at has no matching published listing" }
+}
+
+priv fn breaks(s: str, start: u64, end: u64) -> u64 {
+    let count: u64 = 0
+    for i in start..end { if s.byte(i) == '\n' { count += 1 } }
+    count
+}
+
+/// Keep a forward cursor for repeated examples. Resolve individual API bodies
+/// inside the complete fence so identical declarations elsewhere cannot match.
+priv fn append_listings(mut rows: Vec<Listing>, page: Projection, text: str, records: [Fence])
+    fails { kekkei.Invalid }
+{
+    let cursor: u64 = 0
+    let scanned: u64 = 0
+    let line: u64 = 1
+    for record in records {
+        let declaration = "examples/docs/content/${page.slug}.md#L${record.line}"
+        let fence = unpad(record.rendered)
+        let start = find_after(text, fence, cursor, declaration)?
+        cursor = start + fence.len()
+        let offset = find_after(fence, "\n", 0, declaration)? + 1
+        for target in record.targets {
+            let body = unpad(target.body)
+            let pos = find_after(fence, body, offset, declaration)?
+            offset = pos + body.len()
+            let begin = start + pos
+            let end = start + offset
+            if (begin > 0 && text.byte(begin - 1) != '\n') || (end < text.len() && text.byte(end) != '\n') {
+                fail kekkei.Invalid { reason: "$declaration does not cover whole lines" }
+            }
+            line += breaks(text, scanned, begin)
+            scanned = begin
+            let origin = "${record.path}#L${target.first}"
+            if target.first != target.last { origin.push("-L${target.last}") }
+            let input = "source:${record.path}"
+            if !target.name.is_empty() { input.push("#${target.name}") }
+            rows.push(Listing {
+                input, origin, declaration: declaration.clone(), relation: "docs.${record.kind}",
+                text: "text:${page.text}", first: line, last: line + breaks(text, begin, end),
+                html: if page.html.is_empty() { "" } else { "html:${page.html}" },
+                digest: sha256(std.bytes.of_str(text[begin..end])),
+            })
+        }
+    }
+}
+
+priv fn collect(build_info: BuildInfo, label: str) -> Trace
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let tree = build_info.tree
+    let site = "$tree/target/site"
+    let captures = "$tree/target/kekkei"
+    let inventory = files(site)?
+    let manifest = std.json.decode<Manifest>(std.sys.Fs.read_text("$site/build-manifest.json")?)?
+    let pages = projections(manifest, inventory, files(captures)?)?
+    let listings: Vec<Listing> = []
+    for page in pages {
+        let records = std.json.decode<Vec<Fence>>(std.sys.Fs.read_text("$captures/${page.slug}.json")?)?
+        let text = std.sys.Fs.read_text("$site/${page.text}")?
+        append_listings(mut listings, page, text, records)?
+    }
+    let outputs: Vec<Output> = []
+    for file in inventory {
+        let bytes = std.sys.Fs.read("$site/$file")?
+        outputs.push(Output { id: output_id(file, pages), digest: sha256(bytes) })
+    }
+    let trace = Trace {
+        version: 1, label: label.clone(), head: build_info.head.clone(), toolchain: build_info.toolchain.clone(),
+        snapshot: kekkei.Snapshot { repo: REPO, revision: build_info.revision.clone() },
+        outputs, listings,
+    }
+    validate(trace)?
+    trace
+}

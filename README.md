@@ -19,7 +19,7 @@ These observations come from [live Blood Web builds](docs/blood-web.md). Changin
 With a [supported Blood Web checkout and linker](docs/blood-web.md#build-a-snapshot), capture the actual build, then follow a line of the agent cheat sheet to its source.
 
 ```sh
-python3 scripts/blood-web.py /path/to/blood-web target/base
+blood run bloodweb.main -- capture /path/to/blood-web target/base
 blood run bloodweb.main -- locate target/base/trace.json text:llms.txt 1129
 ```
 
@@ -78,6 +78,6 @@ Copy the [example manifest pattern](examples/contracts/package.blood) in this wo
 
 Early prototype. Queries cover direct links within a single repository snapshot. The inspector reads a supplied bundle. It does not scan a checkout or infer the cause of a change. The contract example is illustrative. The offline docs example replays a fixed corpus. Live collection targets the Blood Web example site.
 
-Run `sh scripts/check.sh` to check, lint and test the workspace and exercise both examples.
+Run `blood run checks.main` from the repository root to check, lint and test the workspace and exercise both examples offline. Run `blood run bloodweb.main -- verify target/web` for the live integration exercise. All Kekkei tooling is written in Blood. The live build also uses Git and `wasm-ld`.
 
 [Design and wire format](docs/design.md) · [Development plan](docs/plan.md) · [Fixture and evidence](examples/docsmap/README.md)

@@ -1,0 +1,1 @@
+Package { name: "checks", src: ".", entry: "checks.main" }

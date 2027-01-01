@@ -1,0 +1,51 @@
+namespace bloodweb
+
+test "a listing belongs to its complete fence, even after Unicode and identical prose" {
+    let page = Projection { slug: "guide", text: "guide.md", html: "guide/index.html" }
+    let fence = "```blood\nfoo\nbar\n```\n"
+    let text = "Résumé 血継\nfoo\nbar\n$fence\n$fence"
+    let records: Vec<Fence> = []
+    for line in [3u64, 7u64] {
+        records.push(Fence {
+            path: "a.blood", line, kind: "api", rendered: "$fence",
+            targets: [
+                Target { name: "Foo", first: 1, last: 1, body: "foo\n" },
+                Target { name: "Bar", first: 4, last: 4, body: "bar\n" },
+            ],
+        })
+    }
+    let rows: Vec<Listing> = []
+    append_listings(mut rows, page, text, records)?
+    assert rows.len() == 4
+    assert rows[0].first == 5 && rows[1].first == 6
+    assert rows[2].first == 10 && rows[3].last == 11
+    assert rows[3].digest == rows[1].digest
+    assert rows[3].origin == "a.blood#L4"
+    assert rows[3].declaration == "examples/docs/content/guide.md#L7"
+    assert rows[0].digest != rows[1].digest
+}
+
+test "a missing emitted fence fails closed" {
+    let page = Projection { slug: "cheatsheet", text: "llms.txt", html: "" }
+    let rows: Vec<Listing> = []
+    let record = Fence { path: "a", line: 5, kind: "sample", rendered: "```blood\nbody\n```", targets: [] }
+    assert (try { append_listings(mut rows, page, "body", [record])? }) is .Err(_)
+    assert rows.is_empty()
+}
+
+test "require one expansion hook" {
+    assert (try { instrument("other", "")? }) is .Err(_)
+    assert (try { instrument("$HOOK\n$HOOK", "")? }) is .Err(_)
+    assert instrument(HOOK, "observer")?.contains("kekkei_capture(slug, raw)?")
+}
+
+test "projection inventory requires a matching set of captures" {
+    let m = Manifest { pages: [Page { route: "/", file: "index.html" }] }
+    let expected = ["llms.txt", "index.md", "index.html"]
+    assert projections(m, expected, ["cheatsheet.json", "index.json"])?.len() == 2
+    assert (try { projections(m, expected, ["index.json"])? }) is .Err(_)
+    assert (try { projections(m, ["llms.txt"], ["index.json", "cheatsheet.json"])? }) is .Err(_)
+    assert !valid_name("../escape", false)
+    assert !valid_name("two words", true)
+    assert valid_name("rc-1.2", true)
+}

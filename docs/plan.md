@@ -6,7 +6,7 @@
 
 ## Working today
 
-The pure Blood package represents source links and independent output observations. The inspector queries either direction, in text or JSON. The [live integration](blood-web.md) captures actual Blood Web builds. A separate fixture supports offline use. An independent example renders a flag and a tool field from one search option. These establish feasibility. Demand for a standalone package remains untested.
+The pure Blood package represents source links and independent output observations. The inspector queries either direction, in text or JSON. The [live integration](blood-web.md) captures actual Blood Web builds. Blood handles staging, compilation, collection and verification. A separate fixture supports offline use. An independent example renders a flag and a tool field from one search option. These establish feasibility. Demand for a standalone package remains untested.
 
 ## 1 · Live docs adapter — implemented for the pinned site
 
