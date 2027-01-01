@@ -1,0 +1,41 @@
+name: Kekkei
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BLOOD_TOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.30
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz
+          echo '634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  blood.tar.gz' | sha256sum -c -
+          mkdir toolchain
+          tar -xzf blood.tar.gz -C toolchain
+          chmod +x toolchain/blood
+          echo "$RUNNER_TEMP/toolchain" >> "$GITHUB_PATH"
+      - name: Check workspace and replay both producers
+        run: blood run --offline checks.main
+      - name: Verify the pinned Blood Web build
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          if ! command -v wasm-ld; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends lld
+          fi
+          git clone --no-checkout https://github.com/anomalyco/blood-web.git target/web
+          git -C target/web checkout --detach 8c85c3e72a82c64792a0ede1a312526b9948f596
+          (cd target/web && blood pkg fetch)
+          blood run bloodweb.main -- verify target/web

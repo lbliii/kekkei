@@ -36,6 +36,7 @@ Each destination must be new and outside the Blood Web checkout. The driver incl
 ## Find the owner
 
 ```sh
+blood run bloodweb.main -- review target/base/trace.json llms.txt 1136 --check-file target/base/site/llms.txt
 blood run bloodweb.main -- locate target/base/trace.json text:llms.txt 1129
 blood run inspect.main -- target/base/bundle.json impact 'source:examples/docs/tutorial/step6/server.blood#handlers'
 ```
@@ -48,10 +49,17 @@ Edit the checkout, then build to a different destination. Each candidate needs i
 
 ```sh
 blood run bloodweb.main -- capture target/web target/revised
+blood run bloodweb.main -- review target/base/trace.json llms.txt 1136 target/revised/trace.json --json
 blood run bloodweb.main -- diff target/base/trace.json target/revised/trace.json
 blood run bloodweb.main -- compare target/base/trace.json target/revised/trace.json > target/review.json
 blood run inspect.main -- target/review.json impact 'source:examples/docs/tutorial/step6/server.blood#handlers' --json
 ```
+
+**Use `review` for a specific line.** Pass the baseline trace, the published filename, a one-based baseline line number, then an optional candidate trace. Append `--check-file PATH` to verify a local copy of the baseline output by its exact bytes. Append `--json` last. Without a file check, the line is assumed to refer to the recorded build. A path in a report never triggers a file read.
+
+The source and inclusion that started the query belong to the baseline. Each copy names its own side. A lone trace reports `linked`. With two matching toolchains in the same repository, listings can be `changed`, `unchanged`, `added`, `removed` or `ambiguous`. A removed listing means the identity was absent in the second inventory. A renamed source needs a fresh lookup. A missing HTML comparison is `unknown`. An empty page field means the listing has no HTML association. Only use complete captures from trusted builds.
+
+Exit 0 means a report was produced, even with changes or ambiguity. Exit 1 covers invalid evidence, unmatched or overlapping lines, stale local files and read errors. Exit 2 indicates usage errors. JSON consumers can inspect `source`, `copies[].listing`, `copies[].page`, `file_checked` and the snapshot identifiers. An empty candidate means no comparison was requested.
 
 **Use `diff` for the observed changes.** It reports added, removed and changed files separately, plus listing edits. Listings match on source identity, relation and text output. Shifting lines alone is harmless. Repeated copies under the same key are ambiguous. The coordinates of a changed or added listing refer to the candidate. Removed and ambiguous entries use the baseline.
 
@@ -73,3 +81,16 @@ blood run bloodweb.main -- verify target/web
 ```
 
 Start from a pristine pinned checkout. This [opt-in test](../cmd/bloodweb/verify.blood) compiles the site builder once, then exercises the real builder in temporary storage. It covers the edits above, individual declarations within a grouped API listing, a repeated inclusion after Unicode prose, and missing or duplicate source markers. The normal `blood run checks.main` remains offline and independent of a Blood Web checkout.
+
+### Cross-check the review list
+
+Before each edit, `verify` asks the baseline for consumers of a specific line. It then changes one source in the temporary tree, runs the real publisher and checks every changed path against that list. The manifest is counted separately because it describes the build. Each case starts from the original source. These examples test reference coverage on this site. They do not measure reviewer time or general performance.
+
+| Baseline lookup | Probe | Affected documentation |
+| --- | --- | --- |
+| index.md 16 | Rename the minus button | Index HTML and Markdown |
+| llms.txt 874 | Add a space beside a highlighted callback | RPC HTML and Markdown, llms.txt |
+| llms.txt 290 | Change the default maxlength | Views HTML and Markdown, llms.txt |
+| sync.md 47 | Add a space when assigning an ID | Tutorial and sync HTML and Markdown |
+| deploy.md 26 | Change the sample site origin | Deploy HTML and Markdown, llms.txt |
+| Outside the deploy sample | Edit a neighboring test title | None |
