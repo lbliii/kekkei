@@ -103,6 +103,7 @@ priv fn verify(checkout: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     std.sys.Fs.write(intro, std.bytes.of_str(sample))?
     verify_consumers(base, info)?
     verify_indirect(base, info)?
+    verify_placeholder(base, info)?
     let server = "$tree/examples/docs/tutorial/step6/server.blood"
     let original = std.sys.Fs.read_text(server)?
     let marker = "// docs:start handlers"
@@ -226,4 +227,34 @@ priv fn verify_indirect(base: Trace, info: BuildInfo) needs { std.sys.Fs, std.sy
             && delta.search.reference_only.len() == only, "wrong coverage for $file:$raw_line")?
         for id in expected { require(includes(actual, id), "unexpected projection $id")? }
     }
+}
+
+/// Reproduce the control and one-letter comparison in the offline search demo.
+priv fn verify_placeholder(base: Trace, info: BuildInfo) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let path = "${info.tree}/examples/docs/tutorial/step5/tasks.blood"
+    let original = std.sys.Fs.read_text(path)?
+    let marker = "placeholder: \"New task\""
+    let at = find_after(original, marker, 0, path)?
+    require(!original[(at + marker.len())..].contains(marker), "ambiguous placeholder")?
+    let lower = original.replace(marker, "placeholder: \"Plannow\"")
+    std.sys.Fs.write(path, std.bytes.of_str(lower))?
+    let rendered = render(info.tree)?
+    require(rendered.status is .Code { code: 0 }, "placeholder control failed: ${rendered.stderr}")?
+    let control = collect(BuildInfo {
+        tree: info.tree.clone(), head: info.head.clone(),
+        revision: "test:lower", toolchain: info.toolchain.clone(),
+    }, "lower")?
+    let first = diff(base, control)?
+    require(first.search.status == "unchanged" && first.listings.len() == 1
+        && first.listings[0].output == "text:tutorial.md", "unexpected control result")?
+    let camel = original.replace(marker, "placeholder: \"PlanNow\"")
+    std.sys.Fs.write(path, std.bytes.of_str(camel))?
+    let second = rerender(control, info, "capital")?
+    std.sys.Fs.write(path, std.bytes.of_str(original))?
+    require(second.search.status == "changed" && second.search.reference_only.len() == 15
+        && second.search.reference_and_other_changes == ["html:tutorial/index.html"]
+        && second.listings.len() == 1 && second.listings[0].output == "text:tutorial.md",
+        "unexpected capital N result")?
 }

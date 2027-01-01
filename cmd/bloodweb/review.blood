@@ -90,7 +90,7 @@ priv fn review(a: Trace, b: Trace, key: str, line: u64, measured: bool) -> Revie
     }
 }
 
-priv fn summary(r: Review) -> str {
+priv fn render_review(r: Review, compact: bool) -> str {
     let out = "Source  ${r.source.origin} (base)\n"
     if r.file_checked { out.push("Published file matches the baseline.\n") }
     if r.candidate.is_empty() { out.push("Linked copies only. Supply a second trace to measure changes.\n") }
@@ -101,8 +101,15 @@ priv fn summary(r: Review) -> str {
     }
     if r.site_search is .Some(search) && search.status != "unknown" {
         out.push("\nSite search index  ${search.status} (whole build)\n")
-        for page in search.reference_only { out.push("  index URL only  $page\n") }
-        for page in search.reference_and_other_changes { out.push("  index URL and other edits  $page\n") }
+        if search.before != search.after {
+            out.push("  ${search.before} -> ${search.after}\n")
+            for page in search.reference_and_other_changes { out.push("  index URL and other edits  $page\n") }
+            if compact {
+                out.push("  index URL only  ${search.reference_only.len()} HTML pages (use --json for paths)\n")
+            } else {
+                for page in search.reference_only { out.push("  index URL only  $page\n") }
+            }
+        }
     }
     out
 }
@@ -138,7 +145,7 @@ priv fn review_command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio }
         review(a, b, key, line, true)?
     } else { review(a, a, key, line, false)? }
     report.file_checked = checked
-    let out = if json { "${std.json.encode(report)}\n" } else { summary(report) }
+    let out = if json { "${std.json.encode(report)}\n" } else { render_review(report, false) }
     std.sys.Stdio.write_out(out)?
     0
 }

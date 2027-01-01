@@ -1,0 +1,29 @@
+namespace bloodweb
+
+/// Replay the same review a user would run on the captured traces. Keep
+/// the short explanation out of JSON so agents see the normal review schema.
+priv fn replay(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, kekkei.Invalid }
+{
+    let json = args[args.len() - 1] == "--json"
+    let n = if json { args.len() - 1 } else { args.len() }
+    if n > 2 { std.sys.Stdio.eprintln(HELP); return 2 }
+    let mode = if n == 1 { "search" } else { args[1].clone() }
+    if mode == "status" {
+        let request: Vec<str> = ["review", "examples/review/base.json", "llms.txt", "1136", "examples/review/equal.json"]
+        if json { request.push("--json") }
+        return review_command(request)?
+    }
+    if mode != "search" && mode != "control" { std.sys.Stdio.eprintln(HELP); return 2 }
+    let control = mode == "control"
+    let a = read_trace(if control { "examples/search/base.json" } else { "examples/search/lower.json" })?
+    let b = read_trace(if control { "examples/search/lower.json" } else { "examples/search/camel.json" })?
+    let report = review(a, b, "text:tutorial.md", 523, true)?
+    if json {
+        std.sys.Stdio.write_out("${std.json.encode(report)}\n")?
+    } else {
+        let change = if control { "New task -> Plannow" } else { "Plannow -> PlanNow" }
+        std.sys.Stdio.write_out("Tutorial placeholder  $change  (tutorial.md:523)\n${render_review(report, true)}")?
+    }
+    0
+}

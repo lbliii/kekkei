@@ -71,3 +71,27 @@ test "overlapping sources stay separate and indirect edges never certify a chang
     assert graph.map.links[steps[3].index].input == SEARCH
     assert (try scope_at(t, "text:guide.md", 1)) is .Err(_)
 }
+
+test "a capital N changes search across the recorded site while the control stays local" {
+    provide { std.sys.Host } {
+        let base = read_trace("examples/search/base.json")?
+        let lower = read_trace("examples/search/lower.json")?
+        let camel = read_trace("examples/search/camel.json")?
+        let control = diff(base, lower)?
+        assert control.search.status == "unchanged"
+        assert control.search.before == control.search.after
+        assert control.listings.len() == 1 && control.listings[0].output == "text:tutorial.md"
+        for id in control.changed {
+            assert id == "text:tutorial.md" || id == "html:tutorial/index.html" || id == "file:build-manifest.json"
+        }
+        let change = diff(lower, camel)?
+        assert change.search.status == "changed" && change.search.before != change.search.after
+        assert change.listings.len() == 1 && change.listings[0].output == "text:tutorial.md"
+        assert change.search.reference_only.len() == 15
+        assert change.search.reference_and_other_changes == ["html:tutorial/index.html"]
+        for id in change.search.reference_only { assert includes(change.changed, id) }
+        let view = review(lower, camel, "text:tutorial.md", 523, true)?
+        assert view.copies.len() == 1 && view.copies[0].listing == "changed"
+        assert view.copies[0].page == "changed"
+    }
+}

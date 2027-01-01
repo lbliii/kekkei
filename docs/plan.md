@@ -10,7 +10,7 @@ The pure Blood package represents source links and independent output observatio
 
 ## 1 · Repeat the evidence
 
-The [live check](blood-web.md#repeat-the-experiment) now compares predicted consumers with actual builds for edits to a counter, an RPC example, a generated API declaration, a sync handler and a deploy example. A nearby test title is the negative control. The offline demo covers the equal-size status change. Re-run both whenever the adapter or pinned checkout changes.
+The [live check](blood-web.md#repeat-the-experiment) now compares predicted consumers with actual builds for edits to a counter, an RPC example, a generated API declaration, a sync handler and a deploy example. A nearby test title is the negative control. The offline demos cover the search edit, its control and the equal-size status change. Re-run both whenever the adapter or pinned checkout changes.
 
 **Integration cost:** the adapter currently instruments a temporary builder and compiles five WebAssembly entry points. If repeat reviews are too slow, measure the cost of reusing the last clean trace and rebuilding only the candidate. Track the cost of maintaining the expansion hook separately.
 

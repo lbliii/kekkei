@@ -12,31 +12,31 @@ From this checkout with [Blood 0.0.30](https://github.com/anomalyco/blood/releas
 blood run bloodweb.main -- demo
 ```
 
-The demo reads [two recorded builds](examples/review) of the Blood Web documentation. Start at the first `409` on line 1136. A change to `410` reached three text listings and two HTML pages. The build manifest stayed identical.
+The tutorial placeholder changes from `Plannow` to `PlanNow`. Blood Web recognizes the second spelling as a name in a code example. It adds a search term and publishes a new index URL. All 16 HTML pages embed that URL. Only the tutorial has other edits.
 
 ```text
-Source  examples/docs/tutorial/step6/server.blood#L48-L79 (base)
+Tutorial placeholder  Plannow -> PlanNow  (tutorial.md:523)
+Source  examples/docs/tutorial/step5/tasks.blood#L44-L68 (base)
 
-changed  text:llms.txt:1129-1160 (candidate)
-  via examples/docs/content/cheatsheet.md#L154
-
-changed  text:tutorial.md:665-696 (candidate)
-  via examples/docs/content/tutorial.md#L188
+changed  text:tutorial.md:520-544 (candidate)
+  via examples/docs/content/tutorial.md#L158
   page changed  html:tutorial/index.html
 
-changed  text:sync.md:91-122 (candidate)
-  via examples/docs/content/sync.md#L27
-  page changed  html:sync/index.html
+Site search index  changed (whole build)
+  /assets/search.6829049c6878.bin -> /assets/search.b14316993e27.bin
+  index URL and other edits  html:tutorial/index.html
+  index URL only  15 HTML pages (use --json for paths)
 ```
 
-Try a different line or ask for machine-readable results.
+Compare the control edit, list every affected path, or replay the [original status code example](examples/review).
 
 ```sh
-blood run bloodweb.main -- review examples/review/base.json llms.txt 290
+blood run bloodweb.main -- demo control
 blood run bloodweb.main -- demo --json
+blood run bloodweb.main -- demo status
 ```
 
-The first query follows an API field to its enclosing declaration and lists its other consumers. With no second build it reports only links. HTML results measure entire pages. Only text listings have individual fingerprints.
+The [recorded builds](examples/search) include the original placeholder, the control and the capital N. The control changes the tutorial without changing search. The demo reads local traces and runs the same comparison as `review`.
 
 ## Review a real edit
 
@@ -93,7 +93,7 @@ for i in bundle.map.origins("text:llms.txt") {
 To use the core from a separate Blood package, run this from its package directory. This pinned revision contains the same core as the demo. Commit the resulting lockfile.
 
 ```sh
-blood pkg add https://github.com/lbliii/kekkei.git --name=kekkei --path=pkg/kekkei --rev=910eb7a33dff9343764501df7163493d41323544
+blood pkg add https://github.com/lbliii/kekkei.git --name=kekkei --path=pkg/kekkei --rev=b610b787e571ffecfcdc873f5652e40fca1755b2
 blood pkg fetch
 blood check --offline
 ```

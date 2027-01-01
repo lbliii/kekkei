@@ -67,6 +67,8 @@ Exit 0 means a report was produced, even with changes or ambiguity. Exit 1 cover
 
 ## Follow the search index
 
+[Replay the three snapshots offline](../examples/search). In beta 2, `demo` and `demo search` select the capital N edit. Use `demo control` for the local edit or `demo status` for the original beta 1 example. Append `--json` to any of these for the normal review report. Only the compact demo groups pages by count. The regular `review` command lists their paths.
+
 Use a fresh capture of the pinned site. Start at a generated line or traverse the map from an input identity.
 
 ```sh

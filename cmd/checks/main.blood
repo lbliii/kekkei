@@ -29,8 +29,18 @@ priv fn exercise(dir: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.St
         let _ = run(["$verb"])?
     }
 
-    let demo = run(["run", "bloodweb.main", "--", "demo"])?
-    let data = run(["run", "bloodweb.main", "--", "demo", "--json"])?
+    let search = run(["run", "bloodweb.main", "--", "demo"])?
+    let detail = run(["run", "bloodweb.main", "--", "demo", "search", "--json"])?
+    let query = run(["run", "bloodweb.main", "--", "review", "examples/search/lower.json",
+        "tutorial.md", "523", "examples/search/camel.json", "--json"])?
+    if detail != query { std.sys.Stdio.eprintln("Search demo disagrees with review"); return 1 }
+    for marker in ["Plannow -> PlanNow", "index URL only  15 HTML pages", "index URL and other edits  html:tutorial/index.html"] {
+        if !check_report(search, marker) { return 1 }
+    }
+    let control = run(["run", "bloodweb.main", "--", "demo", "control"])?
+    if !check_report(control, "Site search index  unchanged") { return 1 }
+    let demo = run(["run", "bloodweb.main", "--", "demo", "status"])?
+    let data = run(["run", "bloodweb.main", "--", "demo", "status", "--json"])?
     for path in ["llms.txt", "tutorial.md", "sync.md"] {
         if !check_report(demo, "changed  text:$path:") { return 1 }
         if !check_report(data, "\"output\":\"text:$path\"") { return 1 }
