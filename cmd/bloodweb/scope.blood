@@ -1,0 +1,70 @@
+namespace bloodweb
+
+priv struct Span { path: str, first: u64, last: u64 }
+
+priv fn span(origin: str) -> Option<Span> {
+    let .Ok(at) = try origin.find("#L") else { return .None }
+    let suffix = origin[(at + 2)..].clone()
+    let parts = suffix.split("-L")
+    if parts.is_empty() || parts.len() > 2 { return .None }
+    let a: Option<u64> = try std.num.parse_u64(parts[0])
+    let b: Option<u64> = try std.num.parse_u64(parts[parts.len() - 1])
+    let .Some(first) = a else { return .None }
+    let .Some(last) = b else { return .None }
+    if first == 0 || first > last { return .None }
+    .Some(Span { path: origin[..at].clone(), first, last })
+}
+
+@derive(std.Json)
+priv struct Scope {
+    snapshot: kekkei.Snapshot
+    source: kekkei.Link
+    direct: Vec<str>
+    overlapping: Vec<kekkei.Link>
+    index_coverage: str
+    if_index_url_changes: Vec<str>
+    rule: str
+}
+
+priv fn unique(mut paths: Vec<str>, path: str) {
+    if !includes(paths, path) { paths.push(path.clone()) }
+}
+
+/// An output line identifies a range, not necessarily an exact source
+/// token. Keep other regions that intersect it separate from exact copies.
+priv fn scope_at(t: Trace, key: str, line: u64) -> Scope fails { kekkei.Invalid } {
+    let location = locate(t, key, line)
+    require(location.matches.len() == 1, "expected one listing at $key:$line")?
+    let hit = location.matches[0]
+    let .Some(range) = span(hit.origin) else { fail kekkei.Invalid { reason: "missing source range" } }
+    let data = bundle(t, [])
+    let direct: Vec<str> = []
+    let overlapping: Vec<kekkei.Link> = []
+    let roots: Vec<str> = [hit.input.clone()]
+    for l in t.listings {
+        if l.input == hit.input {
+            unique(mut direct, l.text)
+            if !l.html.is_empty() { unique(mut direct, l.html) }
+        } else if span(l.origin) is .Some(other) && range.path == other.path
+            && range.first <= other.last && other.first <= range.last {
+            unique(mut roots, l.input)
+            overlapping.push(link(l, l.text))
+            if !l.html.is_empty() { overlapping.push(link(l, l.html)) }
+        }
+    }
+    let consumers: Vec<str> = []
+    for root in roots {
+        for step in data.map.downstream(root) {
+            let edge = data.map.links[step.index]
+            if edge.input == SEARCH { unique(mut consumers, edge.output) }
+        }
+    }
+    let rule = if consumers.is_empty() { "" } else {
+        "Check pkg/web/docs/index.blood (add_words, is_name). Code contributes names of 3+ bytes with a noninitial underscore or lowercase-to-uppercase transition. Lowercase and deduplicate per section, preserving first occurrence. Only a changed index URL propagates through this route."
+    }
+    Scope {
+        snapshot: snapshot(t), source: hit.clone(),
+        direct, overlapping, if_index_url_changes: consumers, rule,
+        index_coverage: if t.search_url.is_empty() { "unknown" } else { "recorded" },
+    }
+}

@@ -1,0 +1,18 @@
+namespace kekkei
+
+priv fn edge(a: str, b: str) -> Link {
+    Link { input: a.clone(), output: b.clone(), relation: "uses", basis: .Declared, origin: "o", declaration: "d" }
+}
+
+test "walk retains alternate paths and cycles without expanding a node twice" {
+    let m = Map { snapshot: Snapshot { repo: "repo", revision: "commit" }, links: [
+        edge("a","b"), edge("a","b"), edge("a","d"), edge("b","c"),
+        edge("c","d"), edge("d","a"), edge("d","d"), edge("x","a"),
+    ] }
+    let path = m.downstream("a")
+    assert path.len() == 7
+    assert path[2].depth == 1 && path[2].index == 2
+    assert path[3].depth == 2 && path[3].index == 3
+    assert path[6].depth == 3 && path[6].index == 4
+    assert m.downstream("missing").is_empty()
+}

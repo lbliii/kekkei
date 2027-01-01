@@ -1,0 +1,73 @@
+namespace bloodweb
+
+priv fn evidence(label: str, suffix: str) -> Trace {
+    let t = demo(label, SAMPLE)
+    t.search_url = "/assets/search.$suffix.bin"
+    t.outputs.push(Output { id: "file:assets/search.$suffix.bin", digest: SAMPLE })
+    t.search_pages.push(SearchPage { text: "text:guide.md", html: "html:guide/index.html", masked: SAMPLE })
+    t
+}
+
+test "legacy traces lack coverage, partial coverage fails closed" {
+    let a = demo("old", SAMPLE)
+    let b = evidence("new", "abcd")
+    validate(b)?
+    assert diff(a, b)?.search.status == "unknown"
+    assert scope_at(a, "text:guide.md", 18)?.index_coverage == "unknown"
+    assert comparison(a, b, "edit")?.outcome(a.snapshot, SEARCH) == .Unknown
+    b.search_pages[0].masked = "invalid"
+    assert (try { validate(b)? }) is .Err(_)
+    b.search_pages.truncate(0)
+    assert (try { validate(b)? }) is .Err(_)
+}
+
+test "real asset identity changes separately from physical path churn" {
+    let a = evidence("a", "abc")
+    let b = evidence("b", "def")
+    b.outputs[1].digest = SAMPLE.replace("a","1")
+    b.outputs[2].digest = SAMPLE.replace("b","2")
+    let changes = diff(a, b)?
+    assert changes.search.status == "changed"
+    assert changes.search.reference_only == ["html:guide/index.html"]
+    assert changes.changed == ["html:guide/index.html"]
+    assert changes.added == ["file:assets/search.def.bin"]
+    assert changes.removed == ["file:assets/search.abc.bin"]
+    assert comparison(a, b, "edit")?.outcome(a.snapshot, SEARCH) == .Changed
+    b.search_pages[0].masked = SAMPLE.replace("a","1")
+    assert diff(a, b)?.search.reference_and_other_changes == ["html:guide/index.html"]
+    assert diff(a, a)?.search.status == "unchanged"
+}
+
+test "normalize only the verified search island prop" {
+    let a = "/assets/search.abc.bin"
+    let b = "/assets/search.def.bin"
+    let url = std.enc.hex_str(std.bytes.of_str(a))
+    let other = std.enc.hex_str(std.bytes.of_str(b))
+    let html = "$url <$SEARCH_PROPS${url}\">"
+    assert mask_search(html, a)? == mask_search("$url <$SEARCH_PROPS${other}\">", b)?
+    assert mask_search(html, a)? != mask_search(html.replace(url, other), b)?
+    assert (try mask_search(html, b)) is .Err(_)
+    assert (try mask_search("$html$html", a)) is .Err(_)
+    let missing: Option<str> = try search_url("{}")
+    assert missing is .None
+}
+
+test "overlapping sources stay separate and indirect edges never certify a change" {
+    let t = evidence("a", "abc")
+    let parent = t.listings[0].clone()
+    parent.input = "source:sample.blood#file"
+    parent.origin = "sample.blood#L1-L50"
+    parent.first = 30
+    parent.last = 80
+    t.listings.push(move parent)
+    let report = scope_at(t, "text:guide.md", 18)?
+    assert report.overlapping.len() == 2
+    assert report.direct.len() == 2
+    assert report.if_index_url_changes == ["html:guide/index.html"]
+    let graph = bundle(t, [])
+    let steps = graph.map.downstream("source:sample.blood#main")
+    assert steps.len() == 4 && steps[3].depth == 3
+    assert graph.map.links[steps[2].index].basis == .Inferred
+    assert graph.map.links[steps[3].index].input == SEARCH
+    assert (try scope_at(t, "text:guide.md", 1)) is .Err(_)
+}

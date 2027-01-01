@@ -160,13 +160,22 @@ priv fn collect(build_info: BuildInfo, label: str) -> Trace
     let site = "$tree/target/site"
     let captures = "$tree/target/kekkei"
     let inventory = files(site)?
-    let manifest = std.json.decode<Manifest>(std.sys.Fs.read_text("$site/build-manifest.json")?)?
+    let raw = std.sys.Fs.read_text("$site/build-manifest.json")?
+    let manifest = std.json.decode<Manifest>(raw)?
+    let url = search_url(raw)?
+    let search_pages: Vec<SearchPage> = []
     let pages = projections(manifest, inventory, files(captures)?)?
     let listings: Vec<Listing> = []
     for page in pages {
         let records = std.json.decode<Vec<Fence>>(std.sys.Fs.read_text("$captures/${page.slug}.json")?)?
         let text = std.sys.Fs.read_text("$site/${page.text}")?
         append_listings(mut listings, page, text, records)?
+        if !page.html.is_empty() {
+            let html = std.sys.Fs.read_text("$site/${page.html}")?
+            search_pages.push(SearchPage {
+                text: "text:${page.text}", html: "html:${page.html}", masked: mask_search(html, url)?,
+            })
+        }
     }
     let outputs: Vec<Output> = []
     for file in inventory {
@@ -176,7 +185,7 @@ priv fn collect(build_info: BuildInfo, label: str) -> Trace
     let trace = Trace {
         version: 1, label: label.clone(), head: build_info.head.clone(), toolchain: build_info.toolchain.clone(),
         snapshot: kekkei.Snapshot { repo: REPO, revision: build_info.revision.clone() },
-        outputs, listings,
+        outputs, listings, search_url: url, search_pages,
     }
     validate(trace)?
     trace

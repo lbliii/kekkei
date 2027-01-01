@@ -1,7 +1,7 @@
 /// Human and JSON reports share one query result. Artifact IDs are opaque.
 namespace inspect
 
-priv const HELP: str = "usage: inspect BUNDLE (impact INPUT | origins OUTPUT) [--json]"
+priv const HELP: str = "usage: inspect BUNDLE (impact INPUT | downstream INPUT | origins OUTPUT) [--json]"
 
 @derive(std.Json)
 priv struct Check {
@@ -14,6 +14,7 @@ priv struct Check {
 
 @derive(std.Json)
 priv struct Entry {
+    depth: u64
     link: kekkei.Link
     checks: Vec<Check>
 }
@@ -29,10 +30,16 @@ priv struct Report {
 }
 
 priv fn query(b: kekkei.Bundle, direction: str, key: str) -> Report {
-    let ids = if direction == "origins" { b.map.origins(key) } else { b.map.dependents(key) }
+    let steps: Vec<kekkei.Step> = []
+    if direction == "downstream" {
+        steps = b.map.downstream(key)
+    } else {
+        let ids = if direction == "origins" { b.map.origins(key) } else { b.map.dependents(key) }
+        for i in ids { steps.push(kekkei.Step { index: i, depth: 1 }) }
+    }
     let matches: Vec<Entry> = []
-    for i in ids {
-        let link = b.map.links[i]
+    for step in steps {
+        let link = b.map.links[step.index]
         let checks: Vec<Check> = []
         for r in b.runs {
             checks.push(Check {
@@ -42,6 +49,7 @@ priv fn query(b: kekkei.Bundle, direction: str, key: str) -> Report {
             })
         }
         matches.push(Entry {
+            depth: step.depth,
             link: kekkei.Link {
                 input: link.input.clone(), output: link.output.clone(),
                 relation: link.relation.clone(), basis: link.basis,
@@ -71,11 +79,18 @@ priv fn label(o: kekkei.Outcome) -> str {
 priv fn render(report: Report) -> str {
     let out = "${report.key}\n${report.snapshot.repo} @ ${report.snapshot.revision}\n"
     if report.matches.is_empty() { out.push("No recorded direct links.\n") }
+    let walk = report.direction == "downstream"
+    if walk { out.push("Potential dependencies. Only comparisons establish changes.\n") }
     for entry in report.matches {
         let l = entry.link
         let other = if report.direction == "origins" { l.input.clone() } else { l.output.clone() }
         let basis = if l.basis == .Declared { "declared" } else { "inferred" }
-        out.push("\n$other  [${l.relation}, $basis]\n")
+        if walk {
+            let kind = if entry.depth == 1 { "direct" } else { "indirect" }
+            out.push("\n$kind (${entry.depth})  ${l.input} -> $other  [${l.relation}, $basis]\n")
+        } else {
+            out.push("\n$other  [${l.relation}, $basis]\n")
+        }
         out.push("  source  ${l.origin}\n  via     ${l.declaration}\n")
         if entry.checks.is_empty() { out.push("  No recorded comparisons.\n") }
         for c in entry.checks {
@@ -95,7 +110,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
         return 0
     }
     if args.len() < 3 || args.len() > 4 || (args.len() == 4 && args[3] != "--json")
-        || (args[1] != "impact" && args[1] != "origins") || args[2].trim().is_empty() {
+        || (args[1] != "impact" && args[1] != "origins" && args[1] != "downstream") || args[2].trim().is_empty() {
         std.sys.Stdio.eprintln(HELP)
         return 2
     }

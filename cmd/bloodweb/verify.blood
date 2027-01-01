@@ -77,6 +77,21 @@ priv fn verify(checkout: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, st
     let info = prepare(repo, tree)?
     let base = collect(info, "base")?
     verify_locations(base)?
+    let intro = "$tree/examples/docs/samples/ui/intro.blood"
+    let sample = std.sys.Fs.read_text(intro)?
+    let impact = scope_at(base, "text:index.md", 16)?
+    require(impact.direct.len() == 2 && impact.if_index_url_changes.len() == 16, "unexpected search coverage")?
+    for replacement in ["less!", "less_"] {
+        std.sys.Fs.write(intro, std.bytes.of_str(sample.replace("\"minus\"", "\"$replacement\"")))?
+        let delta = rerender(base, info, "search")?
+        if replacement == "less!" {
+            require(delta.search.status == "unchanged" && delta.changed.len() == 2, "unexpected index churn")?
+        } else {
+            require(delta.search.status == "changed" && delta.search.reference_only.len() == 15
+                && delta.search.reference_and_other_changes == ["html:index.html"], "wrong search propagation")?
+        }
+    }
+    std.sys.Fs.write(intro, std.bytes.of_str(sample))?
     let server = "$tree/examples/docs/tutorial/step6/server.blood"
     let original = std.sys.Fs.read_text(server)?
     let marker = "// docs:start handlers"

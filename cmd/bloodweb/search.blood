@@ -1,0 +1,107 @@
+namespace bloodweb
+
+/// Stable logical identity across changes to the content-addressed filename.
+priv const SEARCH: str = "asset:search.bin"
+priv const SEARCH_PROPS: str = "data-bw-island=\"search\" data-bw-props=\""
+
+@derive(std.Json)
+priv struct SearchPage {
+    text: str
+    html: str
+    masked: str
+}
+
+priv fn search_url(raw: str) -> str fails { std.json.Bad, kekkei.Invalid } {
+    let root = std.json.Value.parse(raw)?
+    if root.get_view("assets") is .Some(assets) && assets.get_view("search.bin") is .Some(value) {
+        let url = value.as_str() ?? ""
+        if url.starts_with("/assets/search.") && url.ends_with(".bin") { return url.clone() }
+    }
+    fail kekkei.Invalid { reason: "expected search.bin in build manifest" }
+}
+
+/// The pinned search island serializes its index URL at the end of its
+/// wire props. Mask only that address. Keep all other bytes significant.
+priv fn mask_search(html: str, url: str) -> str fails { kekkei.Invalid } {
+    let begin = find_after(html, SEARCH_PROPS, 0, "search island")? + SEARCH_PROPS.len()
+    let end = find_after(html, "\"", begin, "search props")?
+    let encoded = std.enc.hex_str(std.bytes.of_str(url))
+    if !html[begin..end].ends_with(encoded) || html[end..].contains(SEARCH_PROPS) {
+        fail kekkei.Invalid { reason: "missing or ambiguous search index reference" }
+    }
+    let normalized = "${html[..(end - encoded.len())]}<search.bin>${html[end..]}"
+    sha256(std.bytes.of_str(normalized))
+}
+
+priv fn validate_search(t: Trace) fails { kekkei.Invalid } {
+    if t.search_url.is_empty() && t.search_pages.is_empty() { return }
+    if !t.search_url.starts_with("/assets/search.") || !t.search_url.ends_with(".bin")
+        || !has_output(t, "file:${t.search_url[1..]}") || t.search_pages.is_empty() {
+        fail kekkei.Invalid { reason: "incomplete search index evidence" }
+    }
+    for i in 0..t.search_pages.len() {
+        let p = t.search_pages[i]
+        if !p.text.starts_with("text:") || !p.text.ends_with(".md") || !p.html.starts_with("html:")
+            || !has_output(t, p.text) || !has_output(t, p.html) || !valid_digest(p.masked) {
+            fail kekkei.Invalid { reason: "invalid search evidence for ${p.html}" }
+        }
+        for j in 0..i {
+            if t.search_pages[j].html == p.html || t.search_pages[j].text == p.text {
+                fail kekkei.Invalid { reason: "duplicate search evidence for ${p.html}" }
+            }
+        }
+    }
+    for o in t.outputs {
+        if !o.id.starts_with("html:") { continue }
+        let found = false
+        for p in t.search_pages { if p.html == o.id { found = true } }
+        if !found { fail kekkei.Invalid { reason: "missing search evidence for ${o.id}" } }
+    }
+}
+
+priv fn append_search(t: Trace, mut links: Vec<kekkei.Link>) {
+    for p in t.search_pages {
+        // Markdown is a projection of the same expanded page fed to Index.build.
+        links.push(kekkei.Link {
+            input: p.text.clone(), output: SEARCH, relation: "docs.indexes", basis: .Inferred,
+            origin: "pkg/web/docs/index.blood#Index.build", declaration: "$SITE#web.docs.Index.build",
+        })
+        links.push(kekkei.Link {
+            input: SEARCH, output: p.html.clone(), relation: "docs.embeds", basis: .Declared,
+            origin: "build-manifest.json#assets.search.bin", declaration: "${p.html}#data-bw-island=search",
+        })
+    }
+}
+
+priv fn index_digest(t: Trace) -> str {
+    for o in t.outputs { if o.id == "file:${t.search_url[1..]}" { return o.digest.clone() } }
+    ""
+}
+
+@derive(std.Json)
+priv struct SearchDelta {
+    status: str
+    before: str
+    after: str
+    reference_only: Vec<str>
+    reference_and_other_changes: Vec<str>
+}
+
+priv fn search_diff(a: Trace, b: Trace) -> SearchDelta {
+    let result = SearchDelta {
+        status: "unknown", before: a.search_url.clone(), after: b.search_url.clone(),
+        reference_only: [], reference_and_other_changes: [],
+    }
+    if a.search_url.is_empty() || b.search_url.is_empty() { return move result }
+    result.status = if index_digest(a) == index_digest(b) { "unchanged" } else { "changed" }
+    if a.search_url != b.search_url {
+        for old in a.search_pages {
+            for new in b.search_pages {
+                if old.html != new.html { continue }
+                if old.masked == new.masked { result.reference_only.push(old.html.clone()) }
+                else { result.reference_and_other_changes.push(old.html.clone()) }
+            }
+        }
+    }
+    result
+}

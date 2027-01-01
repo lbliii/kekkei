@@ -19,6 +19,7 @@ priv struct Delta {
     added: Vec<str>
     removed: Vec<str>
     listings: Vec<Edit>
+    search: SearchDelta
 }
 
 priv fn edit(l: Listing, status: str) -> Edit {
@@ -47,7 +48,7 @@ priv fn diff(a: Trace, b: Trace) -> Delta fails { kekkei.Invalid } {
     let added: Vec<str> = []
     let removed: Vec<str> = []
     let listings: Vec<Edit> = []
-    for f in r.findings { if f.changed { changed.push(f.output.clone()) } }
+    for f in r.findings { if f.changed && f.output != SEARCH { changed.push(f.output.clone()) } }
     for old in a.outputs { if !has_output(b, old.id) { removed.push(old.id.clone()) } }
     for new in b.outputs { if !has_output(a, new.id) { added.push(new.id.clone()) } }
     for old in a.listings {
@@ -64,5 +65,5 @@ priv fn diff(a: Trace, b: Trace) -> Delta fails { kekkei.Invalid } {
     for new in b.listings {
         if occurrences(a, new).is_empty() { listings.push(edit(new, "added")) }
     }
-    Delta { baseline: snapshot(a), candidate: snapshot(b), changed, added, removed, listings }
+    Delta { baseline: snapshot(a), candidate: snapshot(b), changed, added, removed, listings, search: search_diff(a, b) }
 }

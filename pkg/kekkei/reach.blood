@@ -1,0 +1,31 @@
+namespace kekkei
+
+/// An edge in a breadth-first walk. Depth counts the edges from the root
+/// through this link. A node may have more than one incoming link.
+@derive(Copy)
+pub struct Step { pub index: u64, pub depth: u64 }
+
+/// Expand each reachable node once. Preserve parallel edges, cycles and
+/// alternate explanations even when the destination is already reachable.
+/// No change verdict propagates along an edge.
+pub fn Map.downstream(m: Map, root: str) -> Vec<Step> {
+    let edges: Vec<Step> = []
+    let queue: Vec<str> = [root.clone()]
+    let depths: Vec<u64> = [0]
+    let seen: std.Map<str, bool> = std.Map.new()
+    seen.insert(root.clone(), true)
+    let cursor: u64 = 0
+    while cursor < queue.len() {
+        let depth = depths[cursor] + 1
+        for i in m.dependents(queue[cursor]) {
+            edges.push(Step { index: i, depth })
+            let next = m.links[i].output
+            if seen.get_cloned_str(next) is .Some(_) { continue }
+            seen.insert(next.clone(), true)
+            queue.push(next.clone())
+            depths.push(depth)
+        }
+        cursor += 1
+    }
+    edges
+}
